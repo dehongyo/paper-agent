@@ -17,7 +17,7 @@ export function WritingEvidencePanel({ evidence }: Props) {
           生成大纲或草稿后，这里会显示证据片段。
         </p>
       ) : (
-        <div className="max-h-[520px] space-y-3 overflow-y-auto pr-1">
+        <div className="max-h-[720px] space-y-3 overflow-y-auto pr-1">
           {evidence.map((item) => (
             <article key={item.chunkId} className="rounded-lg border border-[var(--color-border)] bg-[var(--surface)] p-3">
               <div className="mb-2 flex items-center justify-between gap-2">

@@ -164,50 +164,56 @@ export function WritingPage() {
         <header className="page-header">
           <div>
             <p className="eyebrow">WRITING STUDIO</p>
-            <h1 className="page-title">写作工作台</h1>
-            <p className="page-subtitle">基于本地文献证据生成综述大纲、草稿、参考文献和 Markdown/LaTeX 导出。</p>
+            <h1 className="page-title">综述写作工作台</h1>
+            <p className="page-subtitle">基于本地文献证据生成综述大纲、草稿、参考文献，支持 Markdown / LaTeX 导出与 6 阶段自主综述。</p>
           </div>
           <div className="writing-page-actions">
-            <button
-              type="button"
-              onClick={() => void handleSaveVersion()}
-              disabled={isLoading || !topic.trim() || !result.draft.trim()}
-              className="secondary-button"
-            >
-              <Save size={16} />
-              保存版本
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowVersions(true)}
-              className="secondary-button"
-            >
-              <Clock size={16} />
-              版本历史
-            </button>
+            {/* Mode toggle */}
+            <div className="inline-flex items-center gap-1 rounded-[11px] border border-[var(--border)] bg-[var(--color-bg-mute)] p-1">
+              <button
+                type="button"
+                onClick={() => setAutoMode(false)}
+                className={`rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
+                  !autoMode ? 'bg-[var(--surface)] text-[var(--color-ink)] shadow-xs' : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
+                }`}
+              >
+                手动编排
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoMode(true)}
+                className={`inline-flex items-center gap-1 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition ${
+                  autoMode ? 'bg-[var(--surface)] text-[var(--color-ink)] shadow-xs' : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
+                }`}
+              >
+                <Zap size={13} />
+                自主综述 Agent
+              </button>
+            </div>
+
+            {!autoMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveVersion()}
+                  disabled={isLoading || !topic.trim() || !result.draft.trim()}
+                  className="secondary-button"
+                >
+                  <Save size={16} />
+                  <span className="button-label">保存版本</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowVersions(true)}
+                  className="secondary-button"
+                >
+                  <Clock size={16} />
+                  <span className="button-label">版本历史</span>
+                </button>
+              </>
+            )}
           </div>
         </header>
-
-        {/* Mode toggle */}
-        <div className="flex gap-1.5 rounded-lg bg-[var(--color-bg-mute)] p-1 mb-5 w-fit">
-          <button
-            onClick={() => setAutoMode(false)}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-              !autoMode ? 'bg-white text-[var(--color-ink)] shadow-sm' : 'text-[var(--color-ink-mute)]'
-            }`}
-          >
-            手动写作
-          </button>
-          <button
-            onClick={() => setAutoMode(true)}
-            className={`flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-              autoMode ? 'bg-white text-[var(--color-ink)] shadow-sm' : 'text-[var(--color-ink-mute)]'
-            }`}
-          >
-            <Zap size={14} />
-            自主综述
-          </button>
-        </div>
 
         {!autoMode ? (<>
           {error && (
@@ -287,20 +293,22 @@ export function WritingPage() {
           />
         )}
         </>) : (
-          <div className="flex flex-col h-full">
+          <div className="surface flex flex-col overflow-hidden">
             {/* Phase progress bar */}
-            <div className="flex items-center gap-1 px-6 py-3 border-b border-[var(--color-border)] overflow-x-auto">
+            <div className="flex items-center gap-1.5 border-b border-[var(--color-border)] bg-[var(--color-bg-mute)]/50 px-6 py-3.5 overflow-x-auto">
               {PHASES.map((p, i) => {
                 const currentIdx = getPhaseIndex(autoPhase);
                 const isCompleted = i < currentIdx || (i === currentIdx && autoPhaseStatus === 'completed');
                 const isCurrent = i === currentIdx && autoPhaseStatus === 'in_progress';
                 return (
-                  <div key={p.key} className="flex items-center gap-1 shrink-0">
-                    {i > 0 && <ChevronRight size={12} className="text-[var(--color-ink-mute)]" />}
-                    <div className={`flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${
-                      isCompleted ? 'bg-green-50 text-green-600' :
-                      isCurrent ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]' :
-                      'text-[var(--color-ink-mute)]'
+                  <div key={p.key} className="flex items-center gap-1.5 shrink-0">
+                    {i > 0 && <ChevronRight size={13} className="text-[var(--color-ink-mute)]" />}
+                    <div className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                      isCompleted
+                        ? 'bg-[var(--fg)] text-[var(--accent-on)]'
+                        : isCurrent
+                          ? 'border border-[var(--fg)] bg-[var(--surface)] text-[var(--color-ink)]'
+                          : 'text-[var(--color-ink-mute)]'
                     }`}>
                       {isCompleted ? <Check size={12} /> : isCurrent ? <Loader2 size={12} className="animate-spin" /> : null}
                       {p.label}
@@ -311,86 +319,111 @@ export function WritingPage() {
             </div>
 
             {/* Phase content area */}
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex-1 overflow-y-auto p-8">
               {autoPhase === '' && !autoLoading && (
                 /* Topic input */
-                <div className="max-w-xl mx-auto mt-20">
-                  <h3 className="text-lg font-bold">自主综述</h3>
-                  <p className="text-sm text-[var(--color-ink-mute)] mt-1 mb-4">
-                    输入研究主题，AI 将自动搜索论文、导入、生成大纲和草稿
+                <div className="max-w-2xl mx-auto py-12">
+                  <p className="eyebrow">AUTONOMOUS SURVEY AGENT</p>
+                  <h3 className="mt-1 text-xl font-extrabold text-[var(--color-ink)]">6 阶段自主文献综述</h3>
+                  <p className="text-sm text-[var(--color-ink-mute)] mt-1.5 mb-5">
+                    输入研究主题，Agent 将依次完成：选题拆解 → 多源文献检索 → 自动下载入库 → 大纲生成 → 全文撰写 → 自审修订（关键节点由你确认）。
                   </p>
-                  <input className="w-full rounded-lg border px-4 py-3 text-sm" placeholder="输入研究主题..."
-                    value={autoTopic} onChange={e => setAutoTopic(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && startAutonomous()} />
-                  <button onClick={startAutonomous} disabled={!autoTopic.trim()}
-                    className="mt-3 w-full rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">
-                    开始自主综述
-                  </button>
+                  <div className="flex flex-col gap-3 sm:flex-row">
+                    <input
+                      className="control flex-1 text-sm"
+                      placeholder="输入综述研究主题（例如：大语言模型测试时扩展与推理增强研究综述）…"
+                      value={autoTopic}
+                      onChange={e => setAutoTopic(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && startAutonomous()}
+                    />
+                    <button
+                      onClick={startAutonomous}
+                      disabled={!autoTopic.trim()}
+                      className="primary-button px-6"
+                    >
+                      <Zap size={15} />
+                      <span className="button-label">启动自主综述</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
               {autoPhase === 'topic_analysis' && autoPhaseStatus === 'completed' && autoData && (
                 /* Topic analysis result */
-                <div className="max-w-2xl mx-auto">
-                  <h3 className="font-bold mb-2">主题分析结果</h3>
-                  <div className="rounded-xl border p-4 space-y-2 bg-white">
-                    <div><span className="text-xs font-semibold text-[var(--color-ink-mute)]">主题</span>
-                      <p className="text-sm mt-0.5">{autoData?.topic || autoTopic}</p></div>
-                    <div><span className="text-xs font-semibold text-[var(--color-ink-mute)]">子话题</span>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {(autoData?.subtopics || []).map((s: string, i: number) => <span key={i} className="px-2 py-0.5 rounded-full bg-[var(--color-bg-mute)] text-xs">{s}</span>)}
-                      </div></div>
-                    <div><span className="text-xs font-semibold text-[var(--color-ink-mute)]">搜索关键词</span>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {(autoData?.keywords || []).map((k: string, i: number) => <span key={i} className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 text-xs">{k}</span>)}
-                      </div></div>
+                <div className="max-w-4xl mx-auto">
+                  <h3 className="text-base font-bold mb-3 text-[var(--color-ink)]">阶段 1：选题分析结果</h3>
+                  <div className="rounded-[14px] border border-[var(--border)] p-5 space-y-4 bg-[var(--surface)]">
+                    <div>
+                      <span className="text-xs font-semibold text-[var(--color-ink-mute)]">核心主题</span>
+                      <p className="text-sm font-semibold text-[var(--color-ink)] mt-1">{autoData?.topic || autoTopic}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs font-semibold text-[var(--color-ink-mute)]">拆解子方向</span>
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {(autoData?.subtopics || []).map((s: string, i: number) => (
+                          <span key={i} className="qiewen-source-badge">{s}</span>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-xs font-semibold text-[var(--color-ink-mute)]">检索关键词组</span>
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {(autoData?.keywords || []).map((k: string, i: number) => (
+                          <span key={i} className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 font-mono text-xs text-[var(--color-ink)]">{k}</span>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                  <button onClick={() => handleConfirmPhase()} className="mt-4 w-full rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-white">
-                    确认，开始检索文献
+                  <button onClick={() => void handleConfirmPhase()} className="primary-button mt-5 w-full">
+                    确认选题方案，开始检索文献
                   </button>
                 </div>
               )}
 
               {autoPhase === 'literature_search' && (
-                <div className="flex flex-col items-center justify-center h-64">
-                  <Loader2 size={24} className="animate-spin mb-3" />
-                  <p className="text-sm text-[var(--color-ink-mute)]">AI 正在自主搜索文献...</p>
+                <div className="flex flex-col items-center justify-center py-20">
+                  <Loader2 size={24} className="animate-spin mb-3 text-[var(--color-ink)]" />
+                  <p className="text-sm text-[var(--color-ink-mute)]">AI 正在调用检索工具自主筛选多源学术文献...</p>
                 </div>
               )}
 
               {autoPhase === 'literature_search_completed' && (
-                <div className="max-w-2xl mx-auto">
-                  <h3 className="font-bold mb-2">文献检索完成</h3>
-                  <div className="rounded-xl border p-4 bg-white">
-                    <pre className="text-xs whitespace-pre-wrap max-h-64 overflow-y-auto">{autoData?.result || ''}</pre>
+                <div className="max-w-4xl mx-auto">
+                  <h3 className="text-base font-bold mb-3 text-[var(--color-ink)]">阶段 2：文献检索完成</h3>
+                  <div className="rounded-[14px] border border-[var(--border)] p-5 bg-[var(--surface)]">
+                    <pre className="text-xs leading-relaxed text-[var(--color-ink-soft)] whitespace-pre-wrap max-h-96 overflow-y-auto">{autoData?.result || ''}</pre>
                   </div>
-                  <button onClick={() => handleConfirmPhase()} className="mt-4 w-full rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-white">
-                    确认，导入选中论文
+                  <button onClick={() => void handleConfirmPhase()} className="primary-button mt-5 w-full">
+                    确认检索列表，批量导入并向量化论文
                   </button>
                 </div>
               )}
 
               {/* Import progress */}
               {(autoPhase === 'import_papers' || autoPhase === 'import_papers_completed') && (
-                <div className="max-w-lg mx-auto text-center">
-                  <h3 className="font-bold mb-2">导入论文</h3>
+                <div className="max-w-xl mx-auto text-center py-10">
+                  <h3 className="text-base font-bold mb-3 text-[var(--color-ink)]">阶段 3：导入与解析论文</h3>
                   {autoPhaseStatus === 'in_progress' && autoData && (
                     <div>
-                      <Loader2 size={24} className="animate-spin mx-auto mb-3" />
-                      <p className="text-sm">正在导入: {autoData.currentTitle || ''}</p>
-                      <div className="mt-2 w-full bg-[var(--color-bg-mute)] rounded-full h-2">
-                        <div className="bg-[var(--color-primary)] h-2 rounded-full transition-all"
-                          style={{ width: `${autoData.total ? (autoData.completed / autoData.total) * 100 : 0}%` }} />
+                      <Loader2 size={24} className="animate-spin mx-auto mb-3 text-[var(--color-ink)]" />
+                      <p className="text-sm text-[var(--color-ink)]">正在处理：{autoData.currentTitle || ''}</p>
+                      <div className="mt-3 w-full bg-[var(--color-bg-mute)] rounded-full h-2">
+                        <div
+                          className="bg-[var(--fg)] h-2 rounded-full transition-all"
+                          style={{ width: `${autoData.total ? (autoData.completed / autoData.total) * 100 : 0}%` }}
+                        />
                       </div>
-                      <p className="text-xs text-[var(--color-ink-mute)] mt-1">{autoData.completed || 0}/{autoData.total || 0}</p>
+                      <p className="text-xs text-[var(--color-ink-mute)] mt-1.5">{autoData.completed || 0} / {autoData.total || 0}</p>
                     </div>
                   )}
                   {autoPhaseStatus === 'completed' && autoData && (
                     <div>
-                      <Check size={32} className="mx-auto mb-2 text-green-500" />
-                      <p className="text-sm">已导入 {autoData.importedCount} 篇论文</p>
-                      <button onClick={() => handleConfirmPhase()} className="mt-4 rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-white">
-                        确认，生成大纲
+                      <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--fg)] text-[var(--accent-on)]">
+                        <Check size={20} />
+                      </div>
+                      <p className="text-sm font-semibold text-[var(--color-ink)]">已成功导入并向量化 {autoData.importedCount} 篇论文</p>
+                      <button onClick={() => void handleConfirmPhase()} className="primary-button mt-5 px-8">
+                        确认，生成综述大纲
                       </button>
                     </div>
                   )}
@@ -399,33 +432,33 @@ export function WritingPage() {
 
               {/* Outline, Draft, Review phases — show data with confirm button */}
               {(autoPhase === 'outline_completed' || autoPhase === 'draft_completed' || autoPhase === 'done') && autoData && (
-                <div className="max-w-3xl mx-auto">
-                  <h3 className="font-bold mb-2">
-                    {autoPhase === 'outline_completed' ? '大纲' :
-                     autoPhase === 'draft_completed' ? '草稿' : '审校完成'}
+                <div className="max-w-5xl mx-auto">
+                  <h3 className="text-base font-bold mb-3 text-[var(--color-ink)]">
+                    {autoPhase === 'outline_completed' ? '阶段 4：综述大纲' :
+                     autoPhase === 'draft_completed' ? '阶段 5：综述初稿' : '阶段 6：AI 自审终稿'}
                   </h3>
-                  <div className="rounded-xl border p-4 bg-white">
-                    <pre className="text-xs whitespace-pre-wrap max-h-96 overflow-y-auto">
+                  <div className="rounded-[14px] border border-[var(--border)] p-6 bg-[var(--surface)]">
+                    <pre className="text-sm leading-7 text-[var(--color-ink)] whitespace-pre-wrap max-h-[540px] overflow-y-auto font-sans">
                       {autoData.outline || autoData.draft || autoData.finalDraft || ''}
                     </pre>
                   </div>
                   {autoPhase === 'outline_completed' && (
-                    <button onClick={() => handleConfirmPhase()} className="mt-4 w-full rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-white">
-                      确认，生成草稿
+                    <button onClick={() => void handleConfirmPhase()} className="primary-button mt-5 w-full">
+                      确认大纲，生成综述草稿
                     </button>
                   )}
                   {autoPhase === 'draft_completed' && (
-                    <button onClick={() => handleConfirmPhase()} className="mt-4 w-full rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-white">
-                      确认，AI 自审修订
+                    <button onClick={() => void handleConfirmPhase()} className="primary-button mt-5 w-full">
+                      确认初稿，执行 AI 自审修订
                     </button>
                   )}
                 </div>
               )}
 
               {autoLoading && autoPhase === '' && (
-                <div className="flex flex-col items-center justify-center h-64">
-                  <Loader2 size={24} className="animate-spin mb-3" />
-                  <p className="text-sm text-[var(--color-ink-mute)]">正在分析主题...</p>
+                <div className="flex flex-col items-center justify-center py-20">
+                  <Loader2 size={24} className="animate-spin mb-3 text-[var(--color-ink)]" />
+                  <p className="text-sm text-[var(--color-ink-mute)]">正在分析综述主题...</p>
                 </div>
               )}
             </div>

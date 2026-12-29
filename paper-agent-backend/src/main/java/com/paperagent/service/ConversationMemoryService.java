@@ -57,26 +57,50 @@ public class ConversationMemoryService {
     // ==================== Read Side — Memory Recall ====================
 
     /**
-     * Recall relevant long-term memories for a session.
-     * Memories are scored by importance (0.4) + confidence (0.3) + recency (0.3),
-     * then optionally boosted by keyword overlap with the current query.
+     * Recall relevant long-term memories for a session, with cross-session support.
+     * If paperId is provided, also recalls paper/project/global memories from
+     * other sessions about the same paper.
+     * Memories are scored by importance (0.4) + confidence (0.3) + recency (0.3)
+     * + cross-session bonus (+0.05) + queryBoost.
      */
-    public List<String> recallMemories(Long sessionId, String query, int limit) {
+    public List<String> recallMemories(Long sessionId, Long paperId, String query, int limit) {
         if (sessionId == null) return List.of();
 
         int safeLimit = Math.clamp(limit, 1, RECALL_MAX_LIMIT);
-        List<ConversationMemory> candidates = memoryRepository.findRelevantBySession(sessionId);
+        LocalDateTime now = LocalDateTime.now();
+
+        // 1. Session-local memories (highest priority baseline)
+        List<ConversationMemory> candidates = new ArrayList<>(
+                memoryRepository.findRelevantBySession(sessionId));
+
+        // 2. Cross-session: paper-scoped memories from other sessions about the same paper
+        if (paperId != null) {
+            List<ConversationMemory> crossSession = memoryRepository
+                    .findCrossSessionByPaperId(paperId, sessionId);
+            candidates.addAll(crossSession);
+        }
+
+        // 3. Cross-session: project/global memories from all sessions
+        List<ConversationMemory> globalMemories = memoryRepository
+                .findCrossSessionGlobal(sessionId);
+        candidates.addAll(globalMemories);
 
         if (candidates.isEmpty()) return List.of();
 
-        // Score: importance * 0.4 + confidence * 0.3 + recency * 0.3 + queryBoost
-        LocalDateTime now = LocalDateTime.now();
+        // Score: importance * 0.4 + confidence * 0.3 + recency * 0.3
+        // + crossSessionBonus * 0.05 + queryBoost * 0.15
+        Set<Long> sessionLocalIds = memoryRepository.findRelevantBySession(sessionId).stream()
+                .map(ConversationMemory::getId)
+                .collect(Collectors.toSet());
+
         List<ScoredMemory> scored = candidates.stream()
                 .map(m -> {
                     double recency = recencyScore(m.getUpdatedAt(), now);
                     double baseScore = m.getImportance() * 0.4 + m.getConfidence() * 0.3 + recency * 0.3;
                     double queryBoost = query != null ? keywordOverlap(query, m.getContent()) * 0.15 : 0.0;
-                    return new ScoredMemory(m, baseScore + queryBoost);
+                    // Session-local memories get a slight priority boost
+                    double sessionBonus = sessionLocalIds.contains(m.getId()) ? 0.03 : 0.0;
+                    return new ScoredMemory(m, baseScore + queryBoost + sessionBonus);
                 })
                 .sorted(Comparator.comparingDouble(ScoredMemory::score).reversed())
                 .toList();
@@ -90,15 +114,25 @@ public class ConversationMemoryService {
                 result.add(content);
             }
         }
+
+        if (!result.isEmpty() && (paperId != null || !globalMemories.isEmpty())) {
+            log.debug("Recalled {} memories ({} session-local, {} cross-session)",
+                    result.size(), sessionLocalIds.size(),
+                    candidates.size() - sessionLocalIds.size());
+        }
         return result;
     }
 
+    public List<String> recallMemories(Long sessionId, String query, int limit) {
+        return recallMemories(sessionId, null, query, limit);
+    }
+
     public List<String> recallMemories(Long sessionId, int limit) {
-        return recallMemories(sessionId, null, limit);
+        return recallMemories(sessionId, null, null, limit);
     }
 
     public List<String> recallMemories(Long sessionId) {
-        return recallMemories(sessionId, null, RECALL_DEFAULT_LIMIT);
+        return recallMemories(sessionId, null, null, RECALL_DEFAULT_LIMIT);
     }
 
     /**
@@ -238,6 +272,9 @@ public class ConversationMemoryService {
             return;
         }
 
+        // Resolve paperId from session for cross-session memory sharing (H.37)
+        Long paperId = chatSessionService.resolvePaperId(sessionId);
+
         // Load existing memories for dedup
         List<ConversationMemory> existingMemories = memoryRepository.findBySessionIdOrderByUpdatedAtDesc(sessionId);
 
@@ -283,6 +320,7 @@ public class ConversationMemoryService {
             } else {
                 ConversationMemory saved = memoryRepository.save(ConversationMemory.builder()
                         .sessionId(sessionId)
+                        .paperId(paperId)
                         .scope(normalize(candidate.path("scope").asText("session"), "session", 30))
                         .memoryType(memoryType)
                         .content(truncate(content, MEMORY_CONTENT_MAX_CHARS))

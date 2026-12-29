@@ -30,6 +30,9 @@ public class ConversationMemory {
     @Column(name = "session_id")
     private Long sessionId;
 
+    @Column(name = "paper_id")
+    private Long paperId;
+
     @Column(nullable = false, length = 30)
     private String scope;
 

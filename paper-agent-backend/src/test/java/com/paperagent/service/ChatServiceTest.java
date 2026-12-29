@@ -6,19 +6,22 @@ import com.paperagent.dto.ConversationContext;
 import com.paperagent.dto.SearchFilters;
 import com.paperagent.dto.TraceableChatResponse;
 import com.paperagent.dto.TraceableChatStreamEvent;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.beans.factory.ObjectProvider;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -37,8 +40,17 @@ class ChatServiceTest {
     @Mock
     PaperService paperService;
 
-    @InjectMocks
+    @Mock
+    ObjectProvider<List<ToolCallback>> ragToolsProvider;
+
     ChatService chatService;
+
+    @BeforeEach
+    void setUp() {
+        when(ragToolsProvider.getIfAvailable(any())).thenReturn(List.of());
+        chatService = new ChatService(chatClient, embeddingService, evidenceSearchService,
+                paperService, ragToolsProvider);
+    }
 
     @Test
     void traceableChatReturnsInsufficientEvidenceWithoutCallingModel() {

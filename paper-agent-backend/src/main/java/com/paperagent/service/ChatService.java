@@ -9,6 +9,9 @@ import com.paperagent.dto.TraceableChatStreamEvent;
 import com.paperagent.entity.Paper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -30,17 +33,20 @@ public class ChatService {
     private final EmbeddingService embeddingService;
     private final EvidenceSearchService evidenceSearchService;
     private final PaperService paperService;
+    private final List<ToolCallback> ragTools;
 
     public ChatService(
             ChatClient chatClient,
             EmbeddingService embeddingService,
             EvidenceSearchService evidenceSearchService,
-            @Lazy PaperService paperService
+            @Lazy PaperService paperService,
+            @Qualifier("ragChatTools") ObjectProvider<List<ToolCallback>> ragToolsProvider
     ) {
         this.chatClient = chatClient;
         this.embeddingService = embeddingService;
         this.evidenceSearchService = evidenceSearchService;
         this.paperService = paperService;
+        this.ragTools = ragToolsProvider.getIfAvailable(List::of);
     }
 
     public String chat(String userMessage) {
@@ -118,10 +124,9 @@ public class ChatService {
         ConversationContext compressedContext = compressContext(userMessage, context);
 
         String prompt = buildTraceablePrompt(userMessage, compressedEvidence, null, compressedContext);
-        String answer = chatClient.prompt()
-                .user(prompt)
-                .call()
-                .content();
+        var spec = chatClient.prompt().user(prompt);
+        if (!ragTools.isEmpty()) spec = spec.tools(ragTools.toArray(ToolCallback[]::new));
+        String answer = spec.call().content();
         return new TraceableChatResponse(verifyAnswerAgainstEvidence(userMessage, answer, compressedEvidence), compressedEvidence);
     }
 
@@ -180,9 +185,9 @@ public class ChatService {
         ConversationContext compressedContext = compressContext(userMessage, context);
 
         String prompt = buildTraceablePrompt(userMessage, evidence, libraryOverview, compressedContext);
-        return chatClient.prompt()
-                .user(prompt)
-                .stream()
+        var spec = chatClient.prompt().user(prompt);
+        if (!ragTools.isEmpty()) spec = spec.tools(ragTools.toArray(ToolCallback[]::new));
+        return spec.stream()
                 .content()
                 .map(TraceableChatStreamEvent::answer)
                 .concatWithValues(
@@ -341,7 +346,22 @@ public class ChatService {
             prompt.append("- 当前没有匹配到相关论文片段，如果用户问的是内容细节类问题，请说明文献库中暂无相关内容\n");
         }
         prompt.append("- 不要编造论文、作者、实验数据或引用\n");
-        prompt.append("- 回答使用中文，保持学术、准确、有帮助的风格\n\n");
+        prompt.append("- 回答使用中文，保持学术、准确、有帮助的风格\n");
+        prompt.append("\n");
+        prompt.append("## 可用工具\n");
+        prompt.append("你有以下工具可以主动调用，获取更多信息：\n");
+        prompt.append("- searchLibrary(query, tag, limit): 在本地文献库中搜索论文片段。tag可省略。\n");
+        prompt.append("- getPaperInfo(paperId): 获取某篇论文的元数据（标题、作者、摘要、标签、DOI）。\n");
+        prompt.append("- getPaperChunks(paperId, query, limit): 在指定论文内搜索相关片段。\n");
+        prompt.append("- listLibraryPapers(query, status, tag): 列出文献库中符合条件的论文。query/status/tag都可省略。\n");
+        prompt.append("- searchExternal(query, source, limit): 搜索外部学术数据库（arxiv/semantic-scholar/pubmed/dblp/all）。\n");
+        prompt.append("\n");
+        prompt.append("工具使用指引：\n");
+        prompt.append("- 如果预置证据已足够回答 → 直接回答，不调用工具\n");
+        prompt.append("- 如果预置证据不够或需要横向对比 → 调用 searchLibrary 或 getPaperChunks\n");
+        prompt.append("- 如果用户问的是文献库概况 → 调用 listLibraryPapers\n");
+        prompt.append("- 如果本地文献库结果不足 → 调用 searchExternal\n");
+        prompt.append("- 多次搜索时，逐步细化 query 以提高召回精度\n\n");
 
         // History with budget
         prompt.append("历史对话：\n");

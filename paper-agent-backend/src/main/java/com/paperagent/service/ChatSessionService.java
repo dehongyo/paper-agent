@@ -135,6 +135,17 @@ public class ChatSessionService {
         sessionRepository.deleteById(sessionId);
     }
 
+    /**
+     * Resolve the paper ID associated with a session, or null if it's a library session.
+     */
+    public Long resolvePaperId(Long sessionId) {
+        if (sessionId == null) return null;
+        return sessionRepository.findById(sessionId)
+                .filter(s -> s.getScope() == ChatSession.Scope.PAPER)
+                .map(ChatSession::getPaperId)
+                .orElse(null);
+    }
+
     private String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
     }

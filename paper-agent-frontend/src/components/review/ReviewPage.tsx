@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Upload, FileText, Play, Loader2 } from 'lucide-react';
+import { Upload, FileText, Play, Loader2, Send, Square } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
 import { listTemplates, uploadTemplate, streamReview, listReviewSessions, continueReview } from '../../api/review';
 import { getPapers } from '../../api/client';
 import type { ReviewTemplate, ReviewSessionResponse, PaperListItem, ReviewStartEvent } from '../../types';
@@ -134,31 +135,48 @@ export function ReviewPage() {
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--color-border)]">
+      <header className="flex flex-wrap items-center justify-between gap-4 px-8 py-4 border-b border-[var(--color-border)] bg-[var(--surface)]">
         <div>
-          <h2 className="text-lg font-bold text-[var(--color-ink)]">论文评审</h2>
-          <p className="text-xs text-[var(--color-ink-mute)]">按评审模板对论文进行深度审读，出具带原文引用的评审意见</p>
+          <p className="eyebrow">PEER REVIEW</p>
+          <h1 className="text-xl font-extrabold tracking-tight text-[var(--color-ink)]">论文深度评审</h1>
+          <p className="mt-0.5 text-xs text-[var(--color-ink-mute)]">按评审模板逐章审读论文，出具带原文引用的审稿意见并支持多轮追问</p>
         </div>
-        <div className="flex gap-1.5 rounded-lg bg-[var(--color-bg-mute)] p-1">
-          <button onClick={() => setTab('run')} className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${tab === 'run' ? 'bg-white text-[var(--color-ink)] shadow-sm' : 'text-[var(--color-ink-mute)]'}`}>执行评审</button>
-          <button onClick={() => { setTab('history'); loadSessions(); }} className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${tab === 'history' ? 'bg-white text-[var(--color-ink)] shadow-sm' : 'text-[var(--color-ink-mute)]'}`}>评审记录</button>
+        <div className="inline-flex items-center gap-1 rounded-[11px] border border-[var(--border)] bg-[var(--color-bg-mute)] p-1">
+          <button
+            type="button"
+            onClick={() => setTab('run')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-[8px] transition ${
+              tab === 'run' ? 'bg-[var(--surface)] text-[var(--color-ink)] shadow-xs' : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
+            }`}
+          >
+            执行评审
+          </button>
+          <button
+            type="button"
+            onClick={() => { setTab('history'); void loadSessions(); }}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-[8px] transition ${
+              tab === 'history' ? 'bg-[var(--surface)] text-[var(--color-ink)] shadow-xs' : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
+            }`}
+          >
+            评审记录
+          </button>
         </div>
-      </div>
+      </header>
 
       {tab === 'run' ? (
-        <div className="flex flex-1 overflow-hidden">
+        <div className="flex flex-1 min-h-0 overflow-hidden">
           {/* Left panel: config */}
-          <div className="w-80 border-r border-[var(--color-border)] p-4 space-y-5 overflow-y-auto">
+          <aside className="w-[340px] shrink-0 border-r border-[var(--color-border)] bg-[var(--surface-warm)]/45 p-6 space-y-5 overflow-y-auto">
             {/* Paper selector */}
             <div>
-              <label className="text-xs font-semibold text-[var(--color-ink-mute)] uppercase tracking-wide">选择论文</label>
+              <label className="field-label">选择待审论文</label>
               <select
-                className="mt-1.5 w-full rounded-lg border border-[var(--color-border)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
+                className="control text-sm"
                 value={selectedPaperId ?? ''}
                 onChange={(e) => setSelectedPaperId(e.target.value ? Number(e.target.value) : null)}
                 disabled={reviewing}
               >
-                <option value="">-- 选择论文 --</option>
+                <option value="">-- 请选择已就绪论文 --</option>
                 {papers.filter(p => p.status === 'READY').map((p) => (
                   <option key={p.id} value={p.id}>{p.title}</option>
                 ))}
@@ -167,17 +185,17 @@ export function ReviewPage() {
 
             {/* Template selector */}
             <div>
-              <label className="text-xs font-semibold text-[var(--color-ink-mute)] uppercase tracking-wide">评审模板</label>
+              <label className="field-label">选择评审模板</label>
               <select
-                className="mt-1.5 w-full rounded-lg border border-[var(--color-border)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
+                className="control text-sm"
                 value={selectedTemplateId ?? ''}
                 onChange={(e) => setSelectedTemplateId(e.target.value ? Number(e.target.value) : null)}
                 disabled={reviewing}
               >
-                <option value="">-- 选择模板 --</option>
+                <option value="">-- 请选择评审模板 --</option>
                 {templates.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.type === 'builtin' ? '📋 ' : '📄 '}{t.name}
+                    {t.type === 'builtin' ? '[内置] ' : '[自定义] '}{t.name}
                   </option>
                 ))}
               </select>
@@ -185,33 +203,38 @@ export function ReviewPage() {
 
             {/* Upload template */}
             <div>
-              <label className="text-xs font-semibold text-[var(--color-ink-mute)] uppercase tracking-wide">上传自定义模板</label>
-              <label className="mt-1.5 flex items-center justify-center gap-2 w-full rounded-lg border-2 border-dashed border-[var(--color-border)] px-3 py-3 text-xs text-[var(--color-ink-mute)] cursor-pointer hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition">
+              <label className="field-label">上传自定义审稿模板</label>
+              <label className="mt-1.5 flex items-center justify-center gap-2 w-full rounded-[12px] border border-dashed border-[var(--color-border-strong)] bg-[var(--surface)] px-3 py-3.5 text-xs font-medium text-[var(--color-ink-soft)] cursor-pointer hover:border-[var(--fg)] hover:text-[var(--color-ink)] transition">
                 <Upload size={14} />
-                上传 PDF / DOC / DOCX
+                上传 PDF / DOC / DOCX 模板
                 <input type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={handleUploadTemplate} />
               </label>
             </div>
 
             {/* Start button */}
-            <button
-              onClick={reviewing ? cancelReview : startReview}
-              disabled={!selectedPaperId || !selectedTemplateId}
-              className={`w-full flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
-                reviewing
-                  ? 'bg-red-50 text-red-600 border border-red-200 hover:bg-red-100'
-                  : 'bg-[var(--color-primary)] text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed'
-              }`}
-            >
-              {reviewing ? (
-                <><Loader2 size={16} className="animate-spin" /> 取消评审</>
-              ) : (
-                <><Play size={16} /> 开始评审</>
-              )}
-            </button>
+            {reviewing ? (
+              <button
+                type="button"
+                onClick={cancelReview}
+                className="danger-button w-full"
+              >
+                <Square size={14} />
+                <span className="button-label">取消当前评审</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={startReview}
+                disabled={!selectedPaperId || !selectedTemplateId}
+                className="primary-button w-full"
+              >
+                <Play size={15} />
+                <span className="button-label">开始深度评审</span>
+              </button>
+            )}
 
             {reviewing && (
-              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-mute)] p-3">
+              <div className="rounded-[12px] border border-[var(--color-border)] bg-[var(--surface)] p-3.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-ink)]">
                   <Loader2 size={14} className="animate-spin text-[var(--color-primary)]" />
                   <span>{progressMessage || REVIEW_PREPARING}</span>
@@ -225,8 +248,8 @@ export function ReviewPage() {
                       <span>{progressCurrent ?? 0}/{progressTotal}</span>
                       <span>{progressPercent}%</span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-white">
-                      <div className="h-full rounded-full bg-[var(--color-primary)] transition-all" style={{ width: `${progressPercent}%` }} />
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--color-bg-mute)]">
+                      <div className="h-full rounded-full bg-[var(--fg)] transition-all" style={{ width: `${progressPercent}%` }} />
                     </div>
                   </div>
                 )}
@@ -234,60 +257,74 @@ export function ReviewPage() {
             )}
 
             {error && (
-              <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-600">{error}</div>
+              <div className="rounded-[12px] bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-600">{error}</div>
             )}
-          </div>
+          </aside>
 
           {/* Right panel: result */}
-          <div className="flex-1 flex flex-col min-w-0">
-            <div ref={resultRef} className="flex-1 overflow-y-auto p-5">
-              {resultText ? (
-                <div className="prose prose-sm max-w-none text-sm leading-relaxed text-[var(--color-ink)] whitespace-pre-wrap">
-                  {resultText}
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center h-full text-[var(--color-ink-mute)]">
-                  <FileText size={40} className="mb-3 opacity-30" />
-                  <p className="text-sm">选择论文和评审模板后，点击"开始评审"</p>
-                </div>
-              )}
-              {reviewing && !resultText && (
-                <div className="flex items-center justify-center gap-2 py-8 text-[var(--color-ink-mute)]">
-                  <Loader2 size={18} className="animate-spin" />
-                  <span className="text-sm">{progressMessage || REVIEW_PREPARING}</span>
-                </div>
-              )}
+          <div className="flex-1 flex flex-col min-w-0 bg-[var(--surface)]">
+            <div ref={resultRef} className="flex-1 overflow-y-auto px-8 py-7">
+              <div className="mx-auto max-w-[1040px] h-full">
+                {resultText ? (
+                  <div className="message-bubble message-bubble-assistant p-7">
+                    <ReactMarkdown>{resultText}</ReactMarkdown>
+                  </div>
+                ) : reviewing ? (
+                  <div className="flex flex-col items-center justify-center h-full gap-3 text-[var(--color-ink-mute)]">
+                    <Loader2 size={24} className="animate-spin text-[var(--color-ink)]" />
+                    <span className="text-sm">{progressMessage || REVIEW_PREPARING}</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-full text-center text-[var(--color-ink-mute)]">
+                    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--color-bg-mute)] text-[var(--color-ink)]">
+                      <FileText size={22} />
+                    </div>
+                    <p className="text-base font-bold text-[var(--color-ink)]">准备开始论文审读</p>
+                    <p className="mt-1.5 max-w-md text-sm text-[var(--color-ink-mute)]">
+                      在左侧选择目标论文与审稿模板后点击「开始深度评审」，系统将逐章提取证据并流式生成审稿报告。
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Follow-up chat */}
             {resultText && !reviewing && (
-              <div className="border-t border-[var(--color-border)] p-4">
-                {followUpHistory.map((msg, i) => (
-                  <div key={i} className={`mb-3 ${msg.role === 'user' ? 'text-right' : ''}`}>
-                    <div className={`inline-block max-w-[80%] rounded-xl px-4 py-2 text-sm ${
-                      msg.role === 'user'
-                        ? 'bg-[var(--color-primary)] text-white'
-                        : 'bg-[var(--color-bg-mute)] text-[var(--color-ink)]'
-                    }`}>
-                      <div className="whitespace-pre-wrap">{msg.content}</div>
+              <div className="border-t border-[var(--color-border)] bg-[var(--surface)] px-8 py-4">
+                <div className="mx-auto max-w-[1040px]">
+                  {followUpHistory.length > 0 && (
+                    <div className="mb-3 max-h-56 overflow-y-auto space-y-2.5 pr-1">
+                      {followUpHistory.map((msg, i) => (
+                        <div key={i} className={msg.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
+                          <div className={`max-w-[82%] rounded-[14px] border px-4 py-2.5 text-sm leading-relaxed ${
+                            msg.role === 'user'
+                              ? 'border-[var(--fg)] bg-[var(--fg)] text-[var(--accent-on)]'
+                              : 'border-[var(--border)] bg-[var(--color-bg-mute)] text-[var(--color-ink)]'
+                          }`}>
+                            <div className="whitespace-pre-wrap">{msg.content}</div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
+                  )}
+                  <div className="flex gap-2.5">
+                    <input
+                      className="control flex-1 text-sm"
+                      placeholder="针对上述评审意见继续追问（如：实验部分具体缺少哪些消融对比？）…"
+                      value={followUp}
+                      onChange={(e) => setFollowUp(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendFollowUp(); } }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void sendFollowUp()}
+                      disabled={!followUp.trim() || followUpLoading}
+                      className="primary-button px-5"
+                    >
+                      {followUpLoading ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
+                      <span className="button-label">追问</span>
+                    </button>
                   </div>
-                ))}
-                <div className="flex gap-2">
-                  <input
-                    className="flex-1 rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm bg-white text-[var(--color-ink)]"
-                    placeholder="对评审意见进行追问..."
-                    value={followUp}
-                    onChange={(e) => setFollowUp(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFollowUp(); } }}
-                  />
-                  <button
-                    onClick={sendFollowUp}
-                    disabled={!followUp.trim() || followUpLoading}
-                    className="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-                  >
-                    {followUpLoading ? <Loader2 size={16} className="animate-spin" /> : '发送'}
-                  </button>
                 </div>
               </div>
             )}
@@ -295,38 +332,48 @@ export function ReviewPage() {
         </div>
       ) : (
         /* History tab */
-        <div className="flex-1 overflow-y-auto p-4">
-          {sessions.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-[var(--color-ink-mute)]">
-              <p className="text-sm">暂无评审记录</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {sessions.map((s) => (
-                <div key={s.id} className="rounded-xl border border-[var(--color-border)] bg-white p-4">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-semibold text-[var(--color-ink)]">{s.paperTitle}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                      s.status === 'completed' ? 'bg-green-50 text-green-600' :
-                      s.status === 'error' ? 'bg-red-50 text-red-600' :
-                      'bg-yellow-50 text-yellow-600'
-                    }`}>{s.status}</span>
+        <div className="flex-1 overflow-y-auto px-8 py-7">
+          <div className="mx-auto max-w-[1180px]">
+            {sessions.length === 0 ? (
+              <div className="surface flex flex-col items-center justify-center py-20 text-[var(--color-ink-mute)]">
+                <FileText size={40} strokeWidth={1.2} className="mb-3 opacity-45" />
+                <p className="text-sm font-bold text-[var(--color-ink)]">暂无历史评审记录</p>
+                <p className="mt-1 text-xs">完成一次论文评审后，审稿报告将自动保存在此处。</p>
+              </div>
+            ) : (
+              <div className="qiewen-feed-list">
+                {sessions.map((s) => (
+                  <div key={s.id} className="rounded-[16px] border border-[var(--color-border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]">
+                    <div className="flex items-start justify-between gap-4 mb-1.5">
+                      <span className="text-base font-bold text-[var(--color-ink)]">{s.paperTitle}</span>
+                      <span className={`pill shrink-0 ${
+                        s.status === 'completed'
+                          ? 'bg-[var(--fg)] text-[var(--accent-on)]'
+                          : s.status === 'error'
+                            ? 'bg-red-50 text-red-700'
+                            : 'bg-[var(--color-bg-mute)] text-[var(--color-ink-soft)]'
+                      }`}>
+                        {s.status === 'completed' ? '已完成' : s.status === 'error' ? '异常' : '进行中'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[var(--color-ink-mute)]">
+                      审稿模板：{s.templateName} · {new Date(s.createdAt).toLocaleString('zh-CN')}
+                    </div>
+                    {s.resultText && (
+                      <details className="mt-3 group">
+                        <summary className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ink)] cursor-pointer hover:underline">
+                          展开完整评审报告
+                        </summary>
+                        <div className="mt-3 rounded-[12px] border border-[var(--border)] bg-[var(--color-bg-mute)]/50 p-5 text-sm leading-relaxed max-h-[520px] overflow-y-auto message-bubble">
+                          <ReactMarkdown>{s.resultText}</ReactMarkdown>
+                        </div>
+                      </details>
+                    )}
                   </div>
-                  <div className="text-xs text-[var(--color-ink-mute)]">
-                    模板：{s.templateName} · {new Date(s.createdAt).toLocaleString('zh-CN')}
-                  </div>
-                  {s.resultText && (
-                    <details className="mt-2">
-                      <summary className="text-xs text-[var(--color-primary)] cursor-pointer">查看评审详情</summary>
-                      <div className="mt-2 p-3 rounded-lg bg-[var(--color-bg-mute)] text-xs leading-relaxed whitespace-pre-wrap max-h-96 overflow-y-auto">
-                        {s.resultText}
-                      </div>
-                    </details>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

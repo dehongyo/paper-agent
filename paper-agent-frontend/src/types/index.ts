@@ -272,6 +272,8 @@ export interface SearchPaperResult {
 
 export interface MemoryEntry {
   id: number;
+  sessionId: number | null;
+  paperId: number | null;
   scope: string;
   memoryType: string;
   content: string;

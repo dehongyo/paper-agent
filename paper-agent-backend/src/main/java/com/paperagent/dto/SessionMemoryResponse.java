@@ -11,6 +11,8 @@ public record SessionMemoryResponse(
 ) {
     public record MemoryEntry(
             Long id,
+            Long sessionId,
+            Long paperId,
             String scope,
             String memoryType,
             String content,

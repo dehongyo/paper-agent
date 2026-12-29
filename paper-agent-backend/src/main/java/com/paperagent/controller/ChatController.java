@@ -84,6 +84,8 @@ public class ChatController {
         var entries = memories.stream()
                 .map(m -> new SessionMemoryResponse.MemoryEntry(
                         m.getId(),
+                        m.getSessionId(),
+                        m.getPaperId(),
                         m.getScope(),
                         m.getMemoryType(),
                         m.getContent(),
@@ -168,7 +170,9 @@ public class ChatController {
             return com.paperagent.dto.ConversationContext.empty();
         }
         var base = chatSessionService.getConversationContext(sessionId);
-        List<String> longTermMemories = conversationMemoryService.recallMemories(sessionId, currentQuery, MEMORY_RECALL_LIMIT);
+        Long paperId = chatSessionService.resolvePaperId(sessionId);
+        List<String> longTermMemories = conversationMemoryService.recallMemories(
+                sessionId, paperId, currentQuery, MEMORY_RECALL_LIMIT);
         if (longTermMemories.isEmpty()) {
             return base;
         }

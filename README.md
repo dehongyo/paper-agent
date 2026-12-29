@@ -4,13 +4,25 @@
 
 ## 截图
 
-![主界面](docs/images/app-screenshot-1.png)
+### 科研问答工作台（主界面）
 
-![写作工作台](docs/images/app-screenshot-2.png)
+![科研问答工作台](docs/images/app-screenshot-1.png)
 
-![1783781039313](image/README/1783781039313.png)
+### AI 学术文献搜索（多源聚合与切问式卡片流）
 
-![1783781131807](image/README/1783781131807.png)
+![AI 学术文献搜索](image/README/1783781131807.png)
+
+### 文献知识库（数据统计与列表 / 网格双视图）
+
+![文献知识库](docs/images/app-screenshot-2.png)
+
+### 可溯源 RAG 问答与会话记忆面板
+
+![可溯源问答与会话记忆](image/README/1783781039313.png)
+
+### 综述写作工作台（三栏协同编排与自主综述）
+
+![综述写作工作台](docs/images/app-screenshot-writing.png)
 
 ---
 
@@ -18,15 +30,15 @@
 
 | 模块 | 功能 |
 |------|------|
-| **文献库** | PDF 上传、文本解析、标题/作者/DOI/标签/摘要/笔记管理 |
+| **文献库** | PDF 上传、URL/DOI 批量导入、列表/网格双视图、阅读高亮标注、标题/作者/DOI/标签/摘要/笔记管理 |
 | **处理管线** | 上传 → 解析 → 分块 → 向量化 → 摘要生成 → 自动标签，每阶段状态可见 |
-| **进阶 RAG** | 混合检索（向量 + 关键词）、多因子重排序、父块上下文扩展、元数据过滤、答案溯源与校验 |
-| **会话系统** | 对话按论文或文献库分组，支持创建、保存、恢复，消息持久化 |
+| **进阶 RAG** | 混合检索（向量 + 关键词）、多因子重排序、父块上下文扩展、RAG Tool Calling、答案溯源与校验 |
+| **会话系统** | 全屏科研工作台 + 可折叠侧边栏「最近」会话快捷切换，支持按论文或文献库分组与持久化 |
 | **会话记忆闭环** | 写入 → 去重/更新 → 召回 → 注入上下文 → 影响回答 → 调试面板，完整闭环 |
 | **记忆语义向量化** | 长期记忆自动生成 embedding，支持向量语义召回跨 session 相似记忆 |
 | **上下文压缩与 Token 预算** | 三层分级压缩 + 检索前 query 增强 + 检索后 evidence 压缩 + 显式 token 预算分配 |
 | **记忆安全门控** | 8 种记忆类型 + 敏感信息过滤（API key/邮箱/手机号）+ 低价值过滤 + reason 字段 |
-| **外部检索** | 对接 arXiv、Semantic Scholar、PubMed、DBLP，支持 URL/DOI 导入 |
+| **外部检索** | 对接 arXiv、Semantic Scholar、PubMed、DBLP，支持按 PDF/年份筛选、引用复制与一键导入文献库 |
 | **论文评审** | 按模板逐节深度审读，带原文引用，支持追问 |
 | **自主综述写作** | 6 阶段编排：选题分析 → 文献检索 → 导入 → 大纲 → 草稿 → 自审终稿，每阶段需人工确认 |
 | **写作工作台** | 基于本地文献生成综述大纲/草稿/参考文献，支持引用溯源 |
@@ -52,10 +64,11 @@
 
 | 组件 | 版本 / 说明 |
 |------|------------|
-| React | 18 + TypeScript |
-| 构建工具 | Vite |
+| React | 19 + TypeScript |
+| 构建工具 | Vite 8 |
 | 状态管理 | Zustand |
-| 样式 | Tailwind CSS |
+| 样式 | Tailwind CSS 4（全屏黑白灰学术工作台，支持亮/暗双主题） |
+| PDF 阅读 | react-pdf（支持缩放、旋转、全屏与多色划词高亮标注） |
 | 图标 | lucide-react |
 
 ---
@@ -71,6 +84,7 @@ paper-agent-backend/               Spring Boot 后端
 │   │   ├── VectorStoreConfig.java     向量存储配置
 │   │   ├── WebConfig.java             跨域配置
 │   │   ├── AsyncConfig.java           异步任务配置
+│   │   ├── RagChatToolConfig.java     RAG 对话工具注册（库内/外部检索 Tool Calling）
 │   │   └── AutonomousWritingToolConfig.java  自主写作工具注册
 │   ├── controller/
 │   │   ├── ChatController.java        对话控制器（流式/非流式 RAG）

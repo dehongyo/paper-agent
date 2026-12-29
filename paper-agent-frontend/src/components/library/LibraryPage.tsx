@@ -9,7 +9,19 @@ import { deletePaper, getChatSessions, getPaper, getPaperStatus, getPapers, getT
 import { useChatStore } from '../../store/chatStore';
 import type { ChatSession, PaperListItem, PaperSummary, PaperUpdateRequest } from '../../types';
 import type { View } from '../layout/Layout';
-import { BarChart3, Filter, Loader2, Library, MessageCircle, Plus, RotateCcw, Search, X } from 'lucide-react';
+import {
+  BarChart3,
+  Filter,
+  LayoutGrid,
+  LayoutList,
+  Loader2,
+  Library,
+  MessageCircle,
+  Plus,
+  RotateCcw,
+  Search,
+  X,
+} from 'lucide-react';
 
 interface Props {
   onNavigate: (view: View) => void;
@@ -31,6 +43,7 @@ export function LibraryPage({ onNavigate }: Props) {
   const [chatSessions, setChatSessions] = useState<ChatSession[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
   const [showStats, setShowStats] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const openSession = useChatStore((state) => state.openSession);
   const createAndOpenSession = useChatStore((state) => state.createAndOpenSession);
 
@@ -200,15 +213,52 @@ export function LibraryPage({ onNavigate }: Props) {
       <div className="page-content">
         <header className="page-header">
           <div>
-            <p className="eyebrow">LOCAL LIBRARY</p>
-            <h1 className="page-title">文献库</h1>
-            <p className="page-subtitle">管理已上传论文、标签、笔记和可追溯问答上下文。</p>
+            <p className="eyebrow">KNOWLEDGE BASE</p>
+            <div className="flex items-center gap-3">
+              <h1 className="page-title">文献知识库</h1>
+              {!isLoading && (
+                <span className="mt-1 rounded-full border border-[var(--border)] bg-[var(--color-bg-mute)] px-2.5 py-0.5 text-xs font-bold text-[var(--color-ink-soft)]">
+                  {papers.length} 篇
+                </span>
+              )}
+            </div>
+            <p className="page-subtitle">统一管理本地 PDF 全文、标签、阅读标注与可溯源问答索引。</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* List / Grid view toggle */}
+            <div className="inline-flex items-center rounded-[11px] border border-[var(--border)] bg-[var(--color-bg-mute)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-[9px] px-2.5 text-xs font-semibold transition ${
+                  viewMode === 'list'
+                    ? 'bg-[var(--surface)] text-[var(--color-ink)] shadow-xs'
+                    : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
+                }`}
+                title="切问式横向列表视图"
+              >
+                <LayoutList size={14} />
+                <span>列表</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-[9px] px-2.5 text-xs font-semibold transition ${
+                  viewMode === 'grid'
+                    ? 'bg-[var(--surface)] text-[var(--color-ink)] shadow-xs'
+                    : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
+                }`}
+                title="网格卡片视图"
+              >
+                <LayoutGrid size={14} />
+                <span>网格</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setShowStats((prev) => !prev)}
-              className="icon-button"
+              className={`icon-button ${showStats ? 'border-[var(--fg)] bg-[var(--color-primary-soft)] text-[var(--color-ink)]' : ''}`}
               aria-label={showStats ? '隐藏统计' : '数据统计'}
               title={showStats ? '隐藏统计' : '数据统计'}
             >
@@ -221,7 +271,7 @@ export function LibraryPage({ onNavigate }: Props) {
 
         {showStats && <StatsDashboard />}
 
-        <div className="surface library-filter-bar mb-6 grid gap-3 p-3 lg:grid-cols-[1fr_160px_160px_auto]">
+        <div className="surface library-filter-bar mb-6 grid gap-3 p-3 lg:grid-cols-[1fr_160px_180px_auto]">
           <label className="relative">
             <Search size={16} className="search-icon" />
             <input
@@ -230,20 +280,35 @@ export function LibraryPage({ onNavigate }: Props) {
               onKeyDown={(event) => {
                 if (event.key === 'Enter') applyFilters();
               }}
-              placeholder="搜索标题、作者或摘要"
+              placeholder="搜索论文标题、作者、DOI 或摘要关键词…"
               className="control search-control text-sm"
             />
           </label>
-          <select value={status} onChange={(event) => setStatus(event.target.value)} className="control px-3 text-sm">
+          <select
+            value={status}
+            onChange={(event) => {
+              const nextStatus = event.target.value;
+              setStatus(nextStatus);
+              void loadPapers({ query, status: nextStatus, tag });
+            }}
+            className="control px-3 text-sm"
+          >
             <option value="">全部状态</option>
+            <option value="READY">就绪</option>
             <option value="UPLOADED">已上传</option>
             <option value="PARSING">解析中</option>
-            <option value="PARSED">已解析</option>
             <option value="EMBEDDING">向量化中</option>
-            <option value="READY">就绪</option>
             <option value="ERROR">错误</option>
           </select>
-          <select value={tag} onChange={(event) => setTag(event.target.value)} className="control px-3 text-sm">
+          <select
+            value={tag}
+            onChange={(event) => {
+              const nextTag = event.target.value;
+              setTag(nextTag);
+              void loadPapers({ query, status, tag: nextTag });
+            }}
+            className="control px-3 text-sm"
+          >
             <option value="">全部标签</option>
             {tags.map((item) => (
               <option key={item} value={item}>{item}</option>
@@ -251,39 +316,53 @@ export function LibraryPage({ onNavigate }: Props) {
           </select>
           <div className="flex gap-2">
             <button type="button" onClick={applyFilters} className="primary-button">
-              <Filter size={16} />
-              筛选
+              <Filter size={15} />
+              <span className="button-label">筛选</span>
             </button>
-            <button type="button" onClick={resetFilters} className="icon-button" aria-label="重置筛选">
+            <button type="button" onClick={resetFilters} className="icon-button h-[44px] w-[44px]" aria-label="重置筛选" title="重置筛选">
               <RotateCcw size={16} />
             </button>
           </div>
         </div>
 
         {isLoading && (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="skeleton-card">
-                <div className="flex items-start justify-between gap-3 mb-4">
-                  <div className="skeleton skeleton-avatar" />
-                  <div className="skeleton" style={{ width: 52, height: 22, borderRadius: 999 }} />
+          viewMode === 'list' ? (
+            <div className="qiewen-feed-list">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="qiewen-paper-card">
+                  <div className="qiewen-paper-main space-y-3">
+                    <div className="skeleton h-5 w-3/4" />
+                    <div className="skeleton h-3.5 w-2/5" />
+                    <div className="skeleton h-3.5 w-full" />
+                    <div className="skeleton h-3.5 w-5/6" />
+                    <div className="skeleton h-8 w-64 mt-2" />
+                  </div>
+                  <div className="qiewen-paper-thumb skeleton" />
                 </div>
-                <div className="skeleton skeleton-line skeleton-line-lg" style={{ height: 17 }} />
-                <div className="skeleton skeleton-line skeleton-line-md" />
-                <div className="skeleton skeleton-line skeleton-line-sm" style={{ marginBottom: 16 }} />
-                <div className="skeleton skeleton-line skeleton-line-xl" />
-                <div className="skeleton skeleton-line skeleton-line-lg" />
-                <div className="skeleton skeleton-line skeleton-line-xl" style={{ width: '65%' }} />
-                <div className="skeleton skeleton-line skeleton-line-md" style={{ width: '40%', marginBottom: 20 }} />
-                <div className="paper-card-actions" style={{ marginTop: 'auto' }}>
-                  <div className="skeleton skeleton-btn" />
-                  <div className="skeleton skeleton-btn" />
-                  <div className="skeleton skeleton-btn" />
-                  <div className="skeleton skeleton-btn" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="skeleton-card">
+                  <div className="flex items-start justify-between gap-3 mb-4">
+                    <div className="skeleton skeleton-avatar" />
+                    <div className="skeleton" style={{ width: 52, height: 22, borderRadius: 999 }} />
+                  </div>
+                  <div className="skeleton skeleton-line skeleton-line-lg" style={{ height: 17 }} />
+                  <div className="skeleton skeleton-line skeleton-line-md" />
+                  <div className="skeleton skeleton-line skeleton-line-sm" style={{ marginBottom: 16 }} />
+                  <div className="skeleton skeleton-line skeleton-line-xl" />
+                  <div className="skeleton skeleton-line skeleton-line-lg" />
+                  <div className="paper-card-actions" style={{ marginTop: 'auto' }}>
+                    <div className="skeleton skeleton-btn" />
+                    <div className="skeleton skeleton-btn" />
+                    <div className="skeleton skeleton-btn" />
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         )}
 
         {error && (
@@ -309,11 +388,12 @@ export function LibraryPage({ onNavigate }: Props) {
         )}
 
         {!isLoading && papers.length > 0 && (
-          <div className="grid library-grid sm:grid-cols-2 xl:grid-cols-3">
+          <div className={viewMode === 'list' ? 'qiewen-feed-list' : 'grid library-grid sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'}>
             {papers.map((paper) => (
               <PaperCard
                 key={paper.id}
                 paper={paper}
+                viewMode={viewMode}
                 onChat={handleChat}
                 onEdit={handleEdit}
                 onDelete={handleDelete}

@@ -101,6 +101,9 @@ ALTER TABLE conversation_memories
     ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
 
 ALTER TABLE conversation_memories
+    ADD COLUMN IF NOT EXISTS paper_id BIGINT;
+
+ALTER TABLE conversation_memories
     ADD COLUMN IF NOT EXISTS embedding vector(1024);
 
 CREATE INDEX IF NOT EXISTS idx_conversation_memories_embedding

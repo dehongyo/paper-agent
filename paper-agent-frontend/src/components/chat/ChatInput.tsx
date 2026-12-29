@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
-import { Loader2, Send } from 'lucide-react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { ArrowUp, Loader2, Send } from 'lucide-react';
 
 interface Props {
   onSend: (message: string) => void;
   isLoading: boolean;
+  variant?: 'footer' | 'hero';
+  toolbarLeft?: ReactNode;
 }
 
-export function ChatInput({ onSend, isLoading }: Props) {
+export function ChatInput({ onSend, isLoading, variant = 'footer', toolbarLeft }: Props) {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -15,9 +17,10 @@ export function ChatInput({ onSend, isLoading }: Props) {
     const el = textareaRef.current;
     if (el) {
       el.style.height = 'auto';
-      el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+      const maxH = variant === 'hero' ? 200 : 160;
+      el.style.height = `${Math.min(el.scrollHeight, maxH)}px`;
     }
-  }, [input]);
+  }, [input, variant]);
 
   const handleSend = () => {
     const trimmed = input.trim();
@@ -33,6 +36,39 @@ export function ChatInput({ onSend, isLoading }: Props) {
     }
   };
 
+  if (variant === 'hero') {
+    return (
+      <div className="qiewen-hero-composer">
+        <textarea
+          ref={textareaRef}
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={isLoading ? 'AI 正在检索证据并生成回答...' : '输入任何你想探究的科研问题、论文方法拆解或跨文献综述任务…'}
+          disabled={isLoading}
+          rows={4}
+          className="min-h-[96px] w-full resize-none border-0 bg-transparent px-1 py-1 text-[15.5px] leading-relaxed text-[var(--color-ink)] placeholder:text-[var(--color-ink-mute)] focus:outline-none disabled:opacity-50"
+        />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {toolbarLeft}
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!input.trim() || isLoading}
+              className="primary-icon-button h-10 w-10 rounded-full"
+              aria-label="发送消息"
+            >
+              {isLoading ? <Loader2 size={17} className="animate-spin" /> : <ArrowUp size={18} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="chat-composer">
       <div className="chat-composer-inner">
@@ -41,7 +77,7 @@ export function ChatInput({ onSend, isLoading }: Props) {
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={isLoading ? 'AI 正在回复...' : '输入消息，Enter 发送，Shift+Enter 换行'}
+          placeholder={isLoading ? 'AI 正在回复...' : '继续追问，Enter 发送，Shift+Enter 换行'}
           disabled={isLoading}
           rows={1}
           className="control min-h-[48px] flex-1 resize-none px-4 py-3 text-sm disabled:opacity-50"
