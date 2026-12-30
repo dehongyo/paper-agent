@@ -67,6 +67,16 @@ export interface TraceableChatStreamEvent {
   evidence: EvidenceChunk[];
 }
 
+export type DiscoverySource =
+  | 'all'
+  | 'openalex'
+  | 'semantic-scholar'
+  | 'arxiv'
+  | 'pubmed'
+  | 'unpaywall';
+
+export type DiscoveryLang = 'all' | 'zh' | 'en';
+
 export interface DiscoveryResult {
   externalId: string;
   source: string;
@@ -77,6 +87,22 @@ export interface DiscoveryResult {
   landingUrl: string | null;
   pdfUrl: string | null;
   doi: string | null;
+  venue?: string | null;
+  citationCount?: number | null;
+  openAccess?: boolean | null;
+  oaSource?: string | null;
+  matchedSources?: string[];
+}
+
+export interface PaperImportPayload {
+  urlOrDoi: string;
+  pdfUrl?: string | null;
+  title?: string | null;
+  authors?: string[];
+  year?: string | null;
+  doi?: string | null;
+  landingUrl?: string | null;
+  abstractText?: string | null;
 }
 
 export interface ChatRequest {
@@ -288,4 +314,93 @@ export interface SessionMemoryResponse {
   stateJson: string;
   longTermMemories: MemoryEntry[];
   recentMessageCount: number;
+}
+
+// ── Runtime AI Model Settings (Multi-Profile) ──
+
+export interface ModelProfileSummary {
+  id: string;
+  name: string;
+  baseUrl: string;
+  hasApiKey: boolean;
+  maskedApiKey: string;
+  chatModel: string;
+  temperature: number;
+  customEmbedding: boolean;
+  embeddingBaseUrl: string;
+  hasEmbeddingApiKey: boolean;
+  maskedEmbeddingApiKey: string;
+  embeddingModel: string;
+  active: boolean;
+  updatedAt: string | null;
+}
+
+export interface ModelProfileUpsertRequest {
+  id?: string | null;
+  name?: string;
+  baseUrl: string;
+  apiKey?: string;
+  chatModel: string;
+  temperature?: number;
+  customEmbedding?: boolean;
+  embeddingBaseUrl?: string;
+  embeddingApiKey?: string;
+  embeddingModel?: string;
+  activate?: boolean;
+}
+
+export interface ModelConfigResponse {
+  baseUrl: string;
+  hasApiKey: boolean;
+  maskedApiKey: string;
+  chatModel: string;
+  temperature: number;
+  customEmbedding: boolean;
+  embeddingBaseUrl: string;
+  hasEmbeddingApiKey: boolean;
+  maskedEmbeddingApiKey: string;
+  embeddingModel: string;
+  source: 'default' | 'custom' | 'empty';
+  activeProfileId: string | null;
+  activeProfileName: string | null;
+  defaultBaseUrl: string;
+  defaultChatModel: string;
+  defaultEmbeddingModel: string;
+  defaultHasApiKey: boolean;
+  defaultMaskedApiKey: string;
+  profiles: ModelProfileSummary[];
+}
+
+export interface ModelConfigRequest {
+  baseUrl: string;
+  apiKey?: string;
+  chatModel: string;
+  temperature?: number;
+  customEmbedding?: boolean;
+  embeddingBaseUrl?: string;
+  embeddingApiKey?: string;
+  embeddingModel?: string;
+}
+
+export interface ModelTestRequest {
+  profileId?: string | null;
+  baseUrl: string;
+  apiKey?: string;
+  chatModel: string;
+  customEmbedding?: boolean;
+  embeddingBaseUrl?: string;
+  embeddingApiKey?: string;
+  embeddingModel?: string;
+}
+
+export interface ModelTestResponse {
+  success: boolean;
+  latencyMs: number;
+  model: string;
+  replyPreview: string | null;
+  message: string;
+  embeddingTested?: boolean | null;
+  embeddingSuccess?: boolean | null;
+  embeddingDimensions?: number | null;
+  embeddingMessage?: string | null;
 }

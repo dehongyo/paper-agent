@@ -15,8 +15,8 @@ public class AutonomousWritingToolConfig {
     @Bean
     public ToolCallback searchPapersTool(DiscoveryService discoveryService) {
         return FunctionToolCallback.<SearchPapersInput, List<DiscoveryResult>>builder("searchPapers",
-                input -> discoveryService.search(input.query(), input.source(), 10))
-                .description("Search for academic papers by keyword. source can be 'arxiv', 'semantic-scholar', 'pubmed', 'dblp', or 'all'. Returns title, authors, year, abstract, source, DOI for each paper.")
+                input -> discoveryService.search(input.query(), input.source(), 12))
+                .description("Search for academic papers by keyword or DOI. source can be 'all' (recommended: aggregates OpenAlex + Semantic Scholar + arXiv + PubMed + Unpaywall OA), 'openalex', 'semantic-scholar', 'arxiv', 'pubmed', or 'unpaywall'. Returns title, authors, year, venue, citationCount, abstract, pdfUrl, and DOI.")
                 .inputType(SearchPapersInput.class)
                 .build();
     }

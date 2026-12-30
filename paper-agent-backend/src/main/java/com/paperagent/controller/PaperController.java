@@ -133,15 +133,16 @@ public class PaperController {
      * POST /api/papers/import
      */
     @PostMapping("/import")
-    public ResponseEntity<PaperSummaryResponse> importFromUrl(@Valid @RequestBody PaperImportRequest request) {
+    public ResponseEntity<?> importFromUrl(@Valid @RequestBody PaperImportRequest request) {
         try {
-            Paper paper = paperService.importFromUrl(request.safeUrlOrDoi());
+            Paper paper = paperService.importFromRequest(request);
             return ResponseEntity.ok(toSummaryResponse(paper));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         } catch (IOException e) {
             log.error("Import from URL failed", e);
-            return ResponseEntity.internalServerError().build();
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().build();
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body(Map.of("message", "下载 PDF 全文失败: " + e.getMessage()));
         }
     }
 

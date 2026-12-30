@@ -3,7 +3,15 @@ import type {
   ChatMessageResponse,
   ChatSession,
   ChatSessionCreateRequest,
+  DiscoveryLang,
   DiscoveryResult,
+  DiscoverySource,
+  ModelConfigRequest,
+  ModelConfigResponse,
+  ModelProfileUpsertRequest,
+  ModelTestRequest,
+  ModelTestResponse,
+  PaperImportPayload,
   PaperListItem,
   PaperStats,
   PaperSummary,
@@ -84,11 +92,18 @@ export async function uploadPaper(file: File): Promise<PaperSummary> {
   return res.json();
 }
 
-export async function importPaper(urlOrDoi: string): Promise<PaperSummary> {
-  return request<PaperSummary>('/papers/import', {
+export async function importPaper(input: string | PaperImportPayload): Promise<PaperSummary> {
+  const payload: PaperImportPayload = typeof input === 'string' ? { urlOrDoi: input } : input;
+  const res = await fetch(apiUrl('/papers/import'), {
     method: 'POST',
-    body: JSON.stringify({ urlOrDoi }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || `导入文献失败 (${res.status})`);
+  }
+  return res.json();
 }
 
 export async function batchImport(urlsOrDois: string[]): Promise<PaperSummary[]> {
@@ -150,16 +165,133 @@ export async function deleteMemory(sessionId: number, memoryId: number): Promise
   await fetch(apiUrl(`/chat/sessions/${sessionId}/memory/${memoryId}`), { method: 'DELETE' });
 }
 
-export async function discoverPapers(params: {
+export async function getModelConfig(): Promise<ModelConfigResponse> {
+  return request<ModelConfigResponse>('/settings/model');
+}
+
+export async function updateModelConfig(payload: ModelConfigRequest): Promise<ModelConfigResponse> {
+  const res = await fetch(apiUrl('/settings/model'), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('后端未加载 /api/settings/model 接口（404），请先在 VS Code 中重启后端服务后再保存。');
+    }
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || `保存配置失败 (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function createModelProfile(payload: ModelProfileUpsertRequest): Promise<ModelConfigResponse> {
+  const res = await fetch(apiUrl('/settings/model/profiles'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('后端尚未加载多配置接口（404），请先在 VS Code 中重启后端服务后再保存。');
+    }
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || `新增配置失败 (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function updateModelProfile(profileId: string, payload: ModelProfileUpsertRequest): Promise<ModelConfigResponse> {
+  const res = await fetch(apiUrl(`/settings/model/profiles/${encodeURIComponent(profileId)}`), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('后端尚未加载更新配置接口（404），请先在 VS Code 中重启后端服务后再保存。');
+    }
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || `更新配置失败 (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function activateModelProfile(profileId: string): Promise<ModelConfigResponse> {
+  const res = await fetch(apiUrl(`/settings/model/profiles/${encodeURIComponent(profileId)}/activate`), {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('后端尚未加载模型切换接口（404），请先重启后端服务。');
+    }
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || `切换模型失败 (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function deleteModelProfile(profileId: string): Promise<ModelConfigResponse> {
+  const res = await fetch(apiUrl(`/settings/model/profiles/${encodeURIComponent(profileId)}`), {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || `删除配置失败 (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function testModelConnection(payload: ModelTestRequest): Promise<ModelTestResponse> {
+  const res = await fetch(apiUrl('/settings/model/test'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error('后端未加载 /api/settings/model/test 接口（404），请先在 VS Code 中重启后端服务后再测试。');
+    }
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || `测试请求失败 (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function resetModelConfig(): Promise<ModelConfigResponse> {
+  return request<ModelConfigResponse>('/settings/model', {
+    method: 'DELETE',
+  });
+}
+
+export async function discoverPapersWithMeta(params: {
   query: string;
-  source: 'all' | 'arxiv' | 'semantic-scholar' | 'pubmed' | 'dblp';
+  source: DiscoverySource;
   limit?: number;
-}): Promise<DiscoveryResult[]> {
+  lang?: DiscoveryLang;
+}): Promise<{ results: DiscoveryResult[]; translatedQuery: string | null }> {
   const search = new URLSearchParams();
   search.set('query', params.query);
   search.set('source', params.source);
-  search.set('limit', String(params.limit ?? 10));
-  return request<DiscoveryResult[]>(`/discovery/search?${search.toString()}`);
+  search.set('limit', String(params.limit ?? 20));
+  if (params.lang && params.lang !== 'all') {
+    search.set('lang', params.lang);
+  }
+  const res = await fetch(apiUrl(`/discovery/search?${search.toString()}`));
+  if (!res.ok) throw new Error(`API Error: ${res.status}`);
+  const translatedQuery = res.headers.get('X-Translated-Query');
+  const results = (await res.json()) as DiscoveryResult[];
+  return { results, translatedQuery };
+}
+
+export async function discoverPapers(params: {
+  query: string;
+  source: DiscoverySource;
+  limit?: number;
+  lang?: DiscoveryLang;
+}): Promise<DiscoveryResult[]> {
+  const { results } = await discoverPapersWithMeta(params);
+  return results;
 }
 
 export async function generateOutline(req: WritingRequest): Promise<WritingResponse> {

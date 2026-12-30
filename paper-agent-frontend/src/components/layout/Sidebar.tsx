@@ -4,6 +4,7 @@ import {
   ChevronUp,
   ClipboardCheck,
   FilePenLine,
+  KeyRound,
   Library,
   MessageCircle,
   MessageSquareText,
@@ -16,6 +17,7 @@ import type { View } from './Layout';
 import { ThemeToggle } from './ThemeToggle';
 import { getChatSessions } from '../../api/client';
 import { useChatStore } from '../../store/chatStore';
+import { useModelStore } from '../../store/modelStore';
 import type { ChatSession } from '../../types';
 
 interface Props {
@@ -50,6 +52,12 @@ export function Sidebar({ currentView, onNavigate }: Props) {
   const hasMessages = useChatStore((s) => s.messages.length > 0);
   const openSession = useChatStore((s) => s.openSession);
   const clearMessages = useChatStore((s) => s.clearMessages);
+  const modelConfig = useModelStore((s) => s.config);
+  const openModelModal = useModelStore((s) => s.openModal);
+  const activeCustomProfile =
+    modelConfig?.profiles?.find((p) => p.id === modelConfig.activeProfileId) ??
+    modelConfig?.profiles?.find((p) => p.active) ??
+    null;
 
   useEffect(() => {
     let cancelled = false;
@@ -201,7 +209,33 @@ export function Sidebar({ currentView, onNavigate }: Props) {
         )}
 
         {/* Footer utilities */}
-        <div className={`mt-auto border-t border-[var(--border)]/70 pt-3 ${collapsed ? 'flex justify-center' : ''}`}>
+        <div className={`mt-auto border-t border-[var(--border)]/70 pt-3 space-y-1 ${collapsed ? 'flex flex-col items-center' : ''}`}>
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={() => openModelModal(false)}
+              className="icon-button h-9 w-9"
+              aria-label="模型与 API Key 配置"
+              title={`模型配置 (${activeCustomProfile?.chatModel || '未配置'})`}
+            >
+              <KeyRound size={16} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openModelModal(false)}
+              className="sidebar-nav-button text-xs font-medium justify-between"
+              title="配置 API Key 与对话模型"
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <KeyRound size={16} className="sidebar-nav-icon" />
+                <span className="shrink-0 font-semibold text-[var(--color-ink)]">模型配置</span>
+              </span>
+              <span className="max-w-[96px] truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--color-ink-mute)]">
+                {activeCustomProfile ? activeCustomProfile.chatModel : '未配置'}
+              </span>
+            </button>
+          )}
           <ThemeToggle showLabel={!collapsed} />
         </div>
       </aside>

@@ -71,26 +71,38 @@ export function ChatInput({ onSend, isLoading, variant = 'footer', toolbarLeft }
 
   return (
     <div className="chat-composer">
-      <div className="chat-composer-inner">
-        <textarea
-          ref={textareaRef}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={isLoading ? 'AI 正在回复...' : '继续追问，Enter 发送，Shift+Enter 换行'}
-          disabled={isLoading}
-          rows={1}
-          className="control min-h-[48px] flex-1 resize-none px-4 py-3 text-sm disabled:opacity-50"
-        />
-        <button
-          type="button"
-          onClick={handleSend}
-          disabled={!input.trim() || isLoading}
-          className="primary-icon-button"
-          aria-label="发送消息"
-        >
-          {isLoading ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
-        </button>
+      <div className="mx-auto max-w-[1120px]">
+        <div className="rounded-[16px] border border-[var(--color-border)] bg-[var(--surface)] px-3.5 py-2.5 shadow-[var(--shadow-sm)] transition focus-within:border-[var(--fg)]">
+          <textarea
+            ref={textareaRef}
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={isLoading ? 'AI 正在回复...' : '继续追问，Enter 发送，Shift+Enter 换行'}
+            disabled={isLoading}
+            rows={1}
+            className="min-h-[38px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm leading-relaxed text-[var(--color-ink)] placeholder:text-[var(--color-ink-mute)] focus:outline-none disabled:opacity-50"
+          />
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {toolbarLeft}
+            </div>
+            <div className="ml-auto flex items-center gap-2.5">
+              <span className="hidden sm:inline text-[11px] text-[var(--color-ink-mute)]">
+                Enter 发送 · Shift+Enter 换行
+              </span>
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={!input.trim() || isLoading}
+                className="primary-icon-button h-9 w-9 rounded-full"
+                aria-label="发送消息"
+              >
+                {isLoading ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

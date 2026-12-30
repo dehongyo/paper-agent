@@ -1,6 +1,6 @@
 # Paper Agent
 
-基于 Spring Boot + React + PostgreSQL/pgvector 的科研文献智能助手。支持 PDF 上传解析、文献库管理、进阶 RAG 问答、会话记忆与上下文压缩、论文自动评审、自主综述写作和 Markdown/LaTeX 导出。
+基于 Spring Boot 4 + React 19 + PostgreSQL/pgvector 的全屏科研文献智能工作台。支持 **五源中英双语学术检索与 OA 全文解锁**、**多套大模型 API 在线配置与零重启热切换**、PDF 上传解析、文献知识库管理、进阶可溯源 RAG 问答、会话记忆与上下文压缩、论文逐节评审、6 阶段自主综述写作和 Markdown/LaTeX 导出。
 
 ## 截图
 
@@ -38,7 +38,8 @@
 | **记忆语义向量化** | 长期记忆自动生成 embedding，支持向量语义召回跨 session 相似记忆 |
 | **上下文压缩与 Token 预算** | 三层分级压缩 + 检索前 query 增强 + 检索后 evidence 压缩 + 显式 token 预算分配 |
 | **记忆安全门控** | 8 种记忆类型 + 敏感信息过滤（API key/邮箱/手机号）+ 低价值过滤 + reason 字段 |
-| **外部检索** | 对接 arXiv、Semantic Scholar、PubMed、DBLP，支持按 PDF/年份筛选、引用复制与一键导入文献库 |
+| **多模型热切换配置** | 前端可视化保存多套 OpenAI 兼容 API Key 与模型方案（PostgreSQL 持久化，重启不丢失），对话框胶囊一键切换，支持对话模型与 1024 维向量模型跨服务商独立解耦及双端连通性探测 |
+| **五源中英学术检索** | 并行聚合 **OpenAlex + Semantic Scholar + arXiv + PubMed + Unpaywall**（含 Crossref 礼貌池协同），支持 **中英双语 / 仅中文文献 / 仅英文文献** 三档切换、中文课题三层智能译检、跨源 RRF 去重融合、高被引排序与一键 OA PDF 解锁入库 |
 | **论文评审** | 按模板逐节深度审读，带原文引用，支持追问 |
 | **自主综述写作** | 6 阶段编排：选题分析 → 文献检索 → 导入 → 大纲 → 草稿 → 自审终稿，每阶段需人工确认 |
 | **写作工作台** | 基于本地文献生成综述大纲/草稿/参考文献，支持引用溯源 |
@@ -54,7 +55,7 @@
 |------|------------|
 | Java | 21 |
 | Spring Boot | 4.1.0 |
-| Spring AI | 2.0.0（OpenAI 兼容接口 → DashScope） |
+| Spring AI | 2.0.0（支持运行时动态热切换任意 OpenAI 兼容接口：阿里云百炼、DeepSeek、硅基流动、OpenAI 等） |
 | PostgreSQL | 16 + pgvector 扩展 |
 | PDF 解析 | Apache PDFBox |
 | 数据库访问 | Spring Data JPA + JDBC |
@@ -80,7 +81,7 @@ paper-agent-backend/               Spring Boot 后端
 ├── src/main/java/com/paperagent/
 │   ├── PaperAgentApplication.java     入口
 │   ├── config/
-│   │   ├── AiConfig.java              ChatClient Bean 配置
+│   │   ├── AiConfig.java              动态热切换 ChatModel / EmbeddingModel 委托代理配置
 │   │   ├── VectorStoreConfig.java     向量存储配置
 │   │   ├── WebConfig.java             跨域配置
 │   │   ├── AsyncConfig.java           异步任务配置
@@ -88,9 +89,10 @@ paper-agent-backend/               Spring Boot 后端
 │   │   └── AutonomousWritingToolConfig.java  自主写作工具注册
 │   ├── controller/
 │   │   ├── ChatController.java        对话控制器（流式/非流式 RAG）
-│   │   ├── PaperController.java       文献 CRUD
+│   │   ├── PaperController.java       文献 CRUD 与 URL/DOI 一键入库
 │   │   ├── SearchController.java      语义检索
-│   │   ├── DiscoveryController.java   外部论文检索
+│   │   ├── DiscoveryController.java   五源中英学术检索（支持 source / lang / X-Translated-Query）
+│   │   ├── ModelSettingsController.java  多套大模型与密钥持久化配置、激活与连通性测试
 │   │   ├── WritingController.java     写作工作台
 │   │   ├── AutonomousWritingController.java  自主写作（6 阶段编排）
 │   │   └── ReviewController.java      论文评审
@@ -100,9 +102,12 @@ paper-agent-backend/               Spring Boot 后端
 │   │   ├── ConversationMemoryService.java  会话记忆提取与持久化
 │   │   ├── EvidenceSearchService.java  混合检索引擎（向量 + 关键词 + 重排序）
 │   │   ├── EmbeddingService.java      文本向量化
-│   │   ├── PaperService.java          文献处理管线
+│   │   ├── ModelConfigService.java    多模型方案 PostgreSQL 持久化与运行时零重启热切换
+│   │   ├── PaperService.java          文献处理管线 + Unpaywall/OpenAlex 级联 OA PDF 下载校验
 │   │   ├── PdfParserService.java      PDF 解析与分块
-│   │   ├── DiscoveryService.java      多源外部检索
+│   │   ├── DiscoveryService.java      五源并行聚合、RRF 去重融合、中英分流与 Unpaywall 全文补全
+│   │   ├── AcademicQueryTranslator.java  中英文学术检索词三层智能互译引擎（LLM + 公共 API + 离线学术词典）
+│   │   ├── AcademicIdentifierUtils.java  DOI / arXiv ID / 标题指纹规范化工具
 │   │   ├── WritingService.java        写作生成（大纲/草稿）
 │   │   ├── WritingOrchestratorService.java  写作编排（证据收集 + 引用格式化）
 │   │   ├── AutonomousWritingService.java   自主写作 6 阶段编排
@@ -110,10 +115,13 @@ paper-agent-backend/               Spring Boot 后端
 │   │   ├── TemplateService.java       评审模板管理
 │   │   ├── CitationService.java       引用格式化（GB/T 7714/APA/IEEE）
 │   │   ├── ExportService.java         Markdown/LaTeX 导出
-│   │   ├── ArxivClient.java           arXiv API 客户端
-│   │   ├── SemanticScholarClient.java  Semantic Scholar API
-│   │   ├── PubmedClient.java          PubMed API
-│   │   └── DblpClient.java            DBLP API
+│   │   ├── OpenAlexClient.java        OpenAlex 2.6 亿+ 全学科图谱客户端（倒排摘要还原 + 中英过滤 + 抗 429）
+│   │   ├── SemanticScholarClient.java  Semantic Scholar 客户端（主搜索 + Autocomplete 多短语免 Key 抗 429）
+│   │   ├── ArxivClient.java           arXiv 预印本客户端（AND/OR 自适应布尔召回 + HTTPS PDF 规范化）
+│   │   ├── PubmedClient.java          PubMed 客户端（esummary + efetch XML 摘要并发抓取 + chi/eng 语言过滤）
+│   │   ├── UnpaywallClient.java       Unpaywall 5000 万+ 开放获取全文 PDF 解锁客户端（带内存缓存）
+│   │   ├── CrossrefClient.java        Crossref 1.5 亿+ DOI 礼貌池客户端（中英文期刊元数据与抗限流协同）
+│   │   └── DblpClient.java            DBLP 计算机文献客户端
 │   ├── entity/                         JPA 实体
 │   ├── dto/                            数据传输对象
 │   └── repository/                     Spring Data 仓库
@@ -131,13 +139,15 @@ paper-agent-frontend/                React 前端
 │   │   └── base.ts                API 基础 URL 工具
 │   ├── components/
 │   │   ├── chat/                  对话组件（ChatWindow、ChatInput、ChatMessage、EvidenceList、SearchPanel、MemoryPanel）
+│   │   ├── settings/              多模型配置与切换组件（ModelSettingsModal、ModelSelectorPill）
 │   │   ├── library/               文献库组件（LibraryPage、PaperCard、PaperEditPanel、PaperUpload、PaperViewer、PaperImport）
 │   │   ├── writing/               写作组件（WritingPage、WritingEditor、WritingConfigPanel、ReferenceList、ExportPanel、VersionManager、PaperPicker、WritingEvidencePanel）
 │   │   ├── review/                评审组件（ReviewPage）
-│   │   ├── discovery/             外部检索（DiscoveryPage）
+│   │   ├── discovery/             五源中英学术搜索（DiscoveryPage）
 │   │   └── layout/                布局（Layout、Sidebar、ThemeToggle）
 │   ├── store/
-│   │   └── chatStore.ts           Zustand 对话状态
+│   │   ├── chatStore.ts           Zustand 对话状态
+│   │   └── modelStore.ts          Zustand 多模型配置与热切换状态
 │   └── types/
 │       └── index.ts               TypeScript 类型定义
 └── scripts/                       辅助脚本
@@ -348,20 +358,39 @@ Phase 2 使用了 **Spring AI Tool Calling** 机制：将 `searchPapers` 和 `fi
 - **证据锚定**：生成提示词要求每个重要主张必须附带 `[1]`、`[2]` 等来源标记
 - **导出**：支持 Markdown 和 LaTeX 双格式，参考文献按 GB/T 7714 / APA / IEEE 格式化
 
-### 7. 外部学术检索
+### 7. 五源中英双语学术检索与 OA 全文解锁
 
-`DiscoveryService` 聚合四个学术数据源：
+`DiscoveryService` 构建了 **OpenAlex + Semantic Scholar + arXiv + PubMed + Unpaywall**（辅以 Crossref 礼貌池高可用协同）的并行学术检索引擎，覆盖全球 2.6 亿+ 真实中英文学术文献：
 
-| 源 | 特点 |
-|----|------|
-| arXiv | 物理、数学、CS 预印本，支持 PDF 直接下载 |
-| Semantic Scholar | 覆盖面广，提供结构化元数据 |
-| PubMed | 生物医学权威数据库 |
-| DBLP | 计算机科学文献库 |
+| 引擎 | 核心定位与能力 |
+|------|----------------|
+| **OpenAlex** | 覆盖 2.6 亿+ 全学科中英文期刊与会议论文；自动将 `abstract_inverted_index` 倒排索引还原为完整文本摘要，提取期刊名、被引量与 OA 位置；内置 `429` 自动降级 `title.search` 过滤集群 |
+| **Semantic Scholar** | AI / 计算机科学高影响力引文图谱；针对公共匿名 `/paper/search` 易触发全球共享限流（`HTTP 429`）的问题，内置 `/graph/v1/paper/autocomplete` 多短语并发召回 + OpenAlex/Crossref 跨图谱元数据与 `DOI:` 链接补全，免 Key 亦可稳定返回完整摘要与引用 |
+| **arXiv** | 前沿预印本库，100% 提供 HTTPS 直链 PDF；支持 `AND → OR` 自适应布尔降级召回与 arXiv ID 直查 |
+| **PubMed** | 生物医学与临床权威数据库；并发请求 `esummary` 与 `efetch` XML 提取完整结构化医学摘要、PMC 免费全文 PDF，支持 `chi[la]`（中文医学核心期刊）与 `eng[la]` 语言过滤 |
+| **Unpaywall** | 5000 万+ 合法开放获取（Open Access）全文库；在聚合结果返回前对含 DOI 但缺 PDF 的文献并发补全直链 `pdfUrl`，并在一键导入文献库时级联解锁 OA 全文 |
 
-检索结果可直接导入文献库（通过 URL 或 DOI 自动下载 PDF、解析、向量化）。
+#### 7.1 三档语言模式与中文课题智能译检
 
-### 8. 数据存储设计
+- **中英双语（`lang=all`）**：输入中文课题时开启**双路并发**——一路保留中文原词检索 OpenAlex `language:zh` 与 Crossref 中文核心期刊，另一路通过 `AcademicQueryTranslator`（① 当前启用大模型精准学术翻译 → ② 免 Key 公共翻译 API 兜底 → ③ 150+ 高频学术词典离线兜底）自动转换为标准英文学术关键词跨五大源召回国际文献，并在前端展示生效的译检词与 `中文` / `EN` 卡片角标。
+- **仅中文文献（`lang=zh`）**：保留原始中文检索词（输入英文缩写如 `RAG` 亦可反向映射为中文术语），并行检索 OpenAlex 中文库、Crossref 中文期刊与 PubMed `chi[la]` 中文医学核心期刊，严格过滤纯英文条目。
+- **仅英文文献（`lang=en`）**：中文输入自动译检为英文关键词，跨五源并行检索并严格过滤非英文标题。
+
+#### 7.2 跨源 RRF 去重融合与可靠 PDF 入库
+
+- **跨源去重与互补**：按规范化 DOI、arXiv ID 与标题指纹自动合并多源命中记录，保留最长摘要、最全作者、最高被引数、正式出版物名称与全部命中源标签（`matchedSources`），采用 **Reciprocal Rank Fusion (RRF)** 将多源共同验证的核心文献排至前列。
+- **一键入库防损坏校验**：`PaperService.importFromRequest` 自动跟随 HTTPS 重定向，按 `直链 PDF → Unpaywall DOI 解锁 → OpenAlex OA 位置` 级联下载，并严格校验 `%PDF-` 文件头魔数（防止将出版商付费墙 HTML 落地页误存为损坏 PDF），同时将标题、作者、年份、DOI、原文链接直接写入数据库。
+
+### 8. 多模型配置中心与运行时零重启热切换
+
+系统内置全栈可视化 **模型配置中心**（`ModelConfigService` + `ModelSettingsModal` + `ModelSelectorPill`），无需修改后端配置文件或重启服务即可随时添加和切换多套大模型：
+
+- **PostgreSQL 持久化多方案管理**：所有模型配置方案（方案名称、兼容 OpenAI 协议的 `Base URL`、脱敏保护的 `API Key`、任意手输 `对话模型 ID`、采样温度）持久化存储于 `ai_model_profile` 表，后端重启自动恢复上次激活的模型。
+- **动态委托代理零重启生效**：`AiConfig` 将 Spring AI 的 `ChatModel` 与 `EmbeddingModel` 包装为动态委托代理，切换方案时即时热替换底层模型实例，RAG 对话、文献摘要、综述写作与论文评审立即生效。
+- **对话模型与 1024 维向量模型独立解耦**：支持开启独立 Embedding 接口配置（例如对话使用 DeepSeek `deepseek-chat` / `deepseek-reasoner`，而文献入库与 RAG 向量检索使用阿里云百炼 1024 维 `text-embedding-v4`），完美兼容本地 `pgvector` HNSW 1024 维索引。
+- **双端连通性实时测试与对话框快捷切换**：保存前可一键探测对话模型响应耗时与向量维度校验；在科研问答输入框底部点击模型胶囊即可随时在多套已保存模型间秒级切换。
+
+### 9. 数据存储设计
 
 ```
 ┌─────────────┐     ┌──────────────────┐     ┌──────────────────────────┐
@@ -381,11 +410,12 @@ Phase 2 使用了 **Spring AI Tool Calling** 机制：将 `searchPapers` 和 `fi
                                                          └────────────────────────────┘
 ```
 
-- **pgvector HNSW 索引**：`paper_chunks.embedding` 和 `conversation_memories.embedding` 均建立 `vector_cosine_ops` HNSW 索引
+- **pgvector HNSW 索引**：`paper_chunks.embedding` 和 `conversation_memories.embedding` 均建立 `vector_cosine_ops` HNSW 索引（1024 维）
 - **全文搜索 GIN 索引**：`paper_chunks.content` 上的 `tsvector` GIN 索引支持 PostgreSQL 全文搜索
+- **多模型持久化表**：`ai_model_profile` 表持久化保存用户配置的多套 API Key、对话模型、独立向量模型与当前激活标记
 - **外键级联**：`chat_sessions`、`chat_messages`、`paper_chunks`、`conversation_memories` 均设置外键约束和级联删除
 
-### 9. 记忆闭环 —— 完整数据流
+### 10. 记忆闭环 —— 完整数据流
 
 系统实现了从"写入记忆"到"影响回答"的完整闭环：
 
@@ -414,7 +444,7 @@ Phase 2 使用了 **Spring AI Tool Calling** 机制：将 `searchPapers` 和 `fi
          前端 MemoryPanel 展示完整记忆状态 + 单条删除
 ```
 
-#### 9.1 记忆召回算法
+#### 10.1 记忆召回算法
 
 每条长期记忆的召回分数：
 
@@ -427,7 +457,7 @@ queryBoost = keywordOverlap(query, content)   ← 查询词项在记忆内容中
 
 召回后按分数降序排列，并通过 Jaccard 相似度（阈值 0.55）去重，避免返回语义重复的记忆。
 
-#### 9.2 记忆去重与更新
+#### 10.2 记忆去重与更新
 
 写入新记忆前，在已有记忆中搜索同 `memoryType` 且 Jaccard 词集相似度 ≥ 55% 的条目：
 - **有匹配** → 更新该条目的内容、取 max(importance)、取 max(confidence)、刷新 reason
@@ -437,11 +467,11 @@ queryBoost = keywordOverlap(query, content)   ← 查询词项在记忆内容中
 
 ---
 
-### 10. Memory Write Gate v2 —— 安全门控
+### 11. Memory Write Gate v2 —— 安全门控
 
 记忆写入前经过三道门控：
 
-#### 10.1 大模型语义门控（Prompt 层）
+#### 11.1 大模型语义门控（Prompt 层）
 
 模型被要求严格按以下标准判断：
 
@@ -453,7 +483,7 @@ queryBoost = keywordOverlap(query, content)   ← 查询词项在记忆内容中
 | **禁止记忆** | 问候/感谢/闲聊、已完成的一次性任务、模型幻觉/猜测、RAG 证据的复述 |
 | **reason 字段** | 每一条记忆必须附带一句解释"为什么值得保留" |
 
-#### 10.2 敏感信息过滤器（代码层）
+#### 11.2 敏感信息过滤器（代码层）
 
 `ConversationMemoryService.containsSensitiveContent()` 拒绝包含以下内容的记忆：
 
@@ -464,7 +494,7 @@ queryBoost = keywordOverlap(query, content)   ← 查询词项在记忆内容中
 - 身份证号
 - 明文密码关键词
 
-#### 10.3 低价值过滤器（代码层）
+#### 11.3 低价值过滤器（代码层）
 
 `ConversationMemoryService.isLowValueContent()` 拒绝：
 
@@ -473,7 +503,7 @@ queryBoost = keywordOverlap(query, content)   ← 查询词项在记忆内容中
 
 ---
 
-### 11. 检索增强链 —— 三级预处理
+### 12. 检索增强链 —— 三级预处理
 
 在 RAG 检索和生成之间，插入三级预处理，形成"检索增强链"：
 
@@ -510,7 +540,7 @@ LLM 生成
 
 ---
 
-### 12. Token Budget 管理
+### 13. Token Budget 管理
 
 `ChatService.TokenBudget` 实现显式的 context window 预算分配（估算公式：token ≈ chars / 3）：
 
@@ -536,11 +566,11 @@ LLM 生成
 
 ---
 
-### 13. Memory Embedding —— 语义向量召回
+### 14. Memory Embedding —— 语义向量召回
 
 长期记忆在写入后异步生成 1024 维 embedding 向量，存入 `conversation_memories.embedding` 列（带 HNSW 索引），支持跨 session 的语义级记忆召回。
 
-#### 13.1 架构
+#### 14.1 架构
 
 ```
 记忆写入
@@ -561,7 +591,7 @@ LLM 生成
                     LIMIT ?
 ```
 
-#### 13.2 向量相似度搜索 SQL
+#### 14.2 向量相似度搜索 SQL
 
 ```sql
 SELECT id, 1 - (embedding <=> ?::vector) AS similarity
@@ -576,7 +606,7 @@ LIMIT ?
 - 配合 HNSW 索引，O(log N) 近似最近邻
 - 支持 scope 过滤（session / project / global）
 
-#### 13.3 与关键词召回的协同
+#### 14.3 与关键词召回的协同
 
 系统同时提供两条召回路径：
 
@@ -589,7 +619,7 @@ LIMIT ?
 
 ---
 
-### 14. 前端记忆调试面板
+### 15. 前端记忆调试面板
 
 ChatWindow 头部新增 🧠 按钮（仅在有活跃 session 时显示），点击打开 `MemoryPanel`：
 
@@ -658,10 +688,10 @@ cd paper-agent-backend
 Copy-Item src\main\resources\application-dev.example.yml src\main\resources\application-dev.yml
 ```
 
-编辑 `application-dev.yml`，填入数据库连接信息和 DashScope API Key。也可通过环境变量：
+编辑 `application-dev.yml` 填入 PostgreSQL 数据库连接信息。**大模型 API Key 支持启动后直接在前端网页「模型配置中心」可视化添加与保存多套方案**（自动持久化至 PostgreSQL 数据库，无需重启后端）；也可通过环境变量设置初始 Key：
 
 ```powershell
-$env:DASHSCOPE_API_KEY="你的 DashScope API Key"
+$env:DASHSCOPE_API_KEY="你的 API Key"
 ```
 
 `application-dev.yml` 已在 `.gitignore` 中排除，不会提交到仓库。
@@ -741,10 +771,26 @@ POST   /api/chat/stream                  普通对话（SSE 流式，含记忆�
 POST   /api/chat                         普通对话（非流式）
 ```
 
-### 外部检索
+### 五源学术检索
 
 ```text
-GET    /api/discovery/search             外部论文检索（支持 arxiv/semantic-scholar/pubmed/dblp/all）
+GET    /api/discovery/search             五源中英学术文献检索
+                                         参数: query (中/英文关键词、标题或 DOI)
+                                               source (all | openalex | semantic-scholar | arxiv | pubmed | unpaywall)
+                                               lang (all 中英双语 | zh 仅中文文献 | en 仅英文文献)
+                                               limit (1 ~ 50)
+                                         响应头: X-Translated-Query (中文自动译检生效时返回对应英文学术词)
+```
+
+### 模型配置中心（运行时多方案热切换）
+
+```text
+GET    /api/settings/model                        获取所有已保存模型方案与当前激活状态（密钥自动脱敏）
+POST   /api/settings/model/profiles               新增一套模型与 API Key 配置方案（支持立即激活）
+PUT    /api/settings/model/profiles/{id}          修改指定 ID 的模型配置方案
+POST   /api/settings/model/profiles/{id}/activate 一键切换当前生效的对话/向量模型
+DELETE /api/settings/model/profiles/{id}          删除指定模型配置方案
+POST   /api/settings/model/test                   双端实时测试（对话模型连通延迟 + 1024 维向量模型校验）
 ```
 
 ### 写作
@@ -787,12 +833,13 @@ DELETE /api/review/sessions/{id}         删除评审会话
 
 ## 配置参考
 
-### DashScope 模型映射
+### 模型与学术检索配置说明
 
-| 用途 | 模型 |
-|------|------|
-| Chat / RAG / 写作 / 评审 | `qwen3-235b-a22b-thinking-2507` |
-| Embedding（1024 维） | `text-embedding-v4` |
+| 用途 | 推荐配置 / 说明 |
+|------|-----------------|
+| **对话 / RAG / 写作 / 评审模型** | 支持在前端「模型配置中心」自由保存多套 OpenAI 兼容服务商（如阿里云百炼 `qwen-max` / `qwen-plus`、DeepSeek `deepseek-chat` / `deepseek-reasoner`、硅基流动、OpenAI 等），对话框胶囊一键热切换 |
+| **向量模型（Embedding）** | 本地 `pgvector` HNSW 索引固定为 **1024 维**（推荐使用阿里云百炼 `text-embedding-v4`）；可在每套模型方案中开启独立向量配置以实现跨服务商组合 |
+| **学术检索礼貌池（可选）** | `paperagent.discovery.polite-email`（默认内置礼貌池标识，无需额外 API Key 即可使用 OpenAlex / Crossref / Unpaywall / arXiv / PubMed / Semantic Scholar）；如拥有 Semantic Scholar 官方密钥可通过环境变量 `S2_API_KEY` 注入以获得更高专属速率配额 |
 
 ### 关键配置项
 

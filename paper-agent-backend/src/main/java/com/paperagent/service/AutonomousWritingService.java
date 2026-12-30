@@ -70,7 +70,7 @@ public class AutonomousWritingService {
                   "topic": "refined topic statement",
                   "subtopics": ["subtopic1", "subtopic2", ...],
                   "keywords": ["keyword phrase 1", "keyword phrase 2", ...],
-                  "strategy": "recommended sources (arxiv, semantic-scholar, pubmed, dblp)"
+                  "strategy": "recommended sources (all, openalex, semantic-scholar, arxiv, pubmed, unpaywall)"
                 }
 
                 Provide 3-6 subtopics and 5-8 English keywords.
@@ -110,7 +110,7 @@ public class AutonomousWritingService {
                 Topic analysis: %s
 
                 You have two tools available:
-                - searchPapers(query, source): Search for papers. source: "arxiv", "semantic-scholar", "pubmed", "dblp", or "all"
+                - searchPapers(query, source): Search for papers. source: "all" (OpenAlex + Semantic Scholar + arXiv + PubMed + Unpaywall), "openalex", "semantic-scholar", "arxiv", "pubmed", or "unpaywall"
                 - finishSearch(selectedExternalIds, summary): Call this when you've found enough relevant papers (aim for 10-30). List the paper IDs you want to keep.
 
                 Instructions:

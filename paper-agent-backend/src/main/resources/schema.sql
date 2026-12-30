@@ -161,3 +161,20 @@ CREATE TABLE IF NOT EXISTS autonomous_writing_session (
     status VARCHAR(20) NOT NULL DEFAULT 'in_progress',
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+-- Persisted AI model profiles table
+CREATE TABLE IF NOT EXISTS ai_model_profile (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    base_url VARCHAR(500) NOT NULL,
+    api_key TEXT NOT NULL,
+    chat_model VARCHAR(160) NOT NULL,
+    temperature DOUBLE PRECISION NOT NULL DEFAULT 0.7,
+    custom_embedding BOOLEAN NOT NULL DEFAULT FALSE,
+    embedding_base_url VARCHAR(500),
+    embedding_api_key TEXT,
+    embedding_model VARCHAR(160),
+    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);

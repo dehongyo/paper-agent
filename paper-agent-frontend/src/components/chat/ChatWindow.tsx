@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { MemoryPanel } from './MemoryPanel';
+import { ModelSelectorPill } from '../settings/ModelSelectorPill';
 
 const quickPills = [
   {
@@ -209,6 +210,8 @@ export function ChatWindow() {
           </button>
         </div>
       )}
+
+      <ModelSelectorPill placement="bottom" />
     </>
   );
 
@@ -419,7 +422,13 @@ export function ChatWindow() {
             </div>
           </div>
 
-          {!isEmpty && <ChatInput onSend={sendMessage} isLoading={isLoading} />}
+          {!isEmpty && (
+            <ChatInput
+              onSend={sendMessage}
+              isLoading={isLoading}
+              toolbarLeft={<ModelSelectorPill placement="top" />}
+            />
+          )}
         </div>
 
         {showHistoryPanel && (

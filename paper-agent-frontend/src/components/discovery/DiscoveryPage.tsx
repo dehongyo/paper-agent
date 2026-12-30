@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { discoverPapers, importPaper } from '../../api/client';
-import type { DiscoveryResult } from '../../types';
+import { discoverPapersWithMeta, importPaper } from '../../api/client';
+import type { DiscoveryLang, DiscoveryResult, DiscoverySource } from '../../types';
 import {
   ArrowUpRight,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -10,62 +11,96 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Languages,
+  Layers,
   Loader2,
+  Quote,
   RotateCcw,
   Search,
+  Unlock,
   X,
 } from 'lucide-react';
 
-type DiscoverySource = 'all' | 'arxiv' | 'semantic-scholar' | 'pubmed' | 'dblp';
-type SortMode = 'relevance' | 'newest';
+type SortMode = 'relevance' | 'citations' | 'newest';
 
-const sources: Array<{ key: DiscoverySource; label: string }> = [
-  { key: 'all', label: '全部来源' },
-  { key: 'arxiv', label: 'arXiv' },
-  { key: 'semantic-scholar', label: 'Semantic Scholar' },
-  { key: 'pubmed', label: 'PubMed' },
-  { key: 'dblp', label: 'DBLP' },
+const sources: Array<{ key: DiscoverySource; label: string; desc: string }> = [
+  { key: 'all', label: '五源聚合', desc: 'OpenAlex + S2 + arXiv + PubMed + Unpaywall' },
+  { key: 'openalex', label: 'OpenAlex', desc: '2.6 亿+ 全学科学术图谱（含海量中文期刊）' },
+  { key: 'semantic-scholar', label: 'Semantic Scholar', desc: 'AI / 计算机高影响力引文图谱' },
+  { key: 'arxiv', label: 'arXiv', desc: '前沿英文预印本 · 100% 直链 PDF' },
+  { key: 'pubmed', label: 'PubMed', desc: '生物医学权威库（支持中英文医学核心期刊）' },
+  { key: 'unpaywall', label: 'Unpaywall OA', desc: '5000 万+ 开放获取全文库' },
+];
+
+const langOptions: Array<{ key: DiscoveryLang; label: string; tip: string }> = [
+  { key: 'all', label: '中英双语', tip: '同时召回中文核心学术期刊与国际英文文献' },
+  { key: 'zh', label: '仅中文文献', tip: '仅检索中文期刊、会议与医学核心文献' },
+  { key: 'en', label: '仅英文文献', tip: '仅检索国际英文期刊与预印本文献（中文输入自动译检）' },
 ];
 
 const sourceLabel: Record<string, string> = {
-  arxiv: 'arXiv',
+  openalex: 'OpenAlex',
+  OpenAlex: 'OpenAlex',
   'semantic-scholar': 'Semantic Scholar',
+  'Semantic Scholar': 'Semantic Scholar',
+  arxiv: 'arXiv',
+  arXiv: 'arXiv',
   pubmed: 'PubMed',
-  dblp: 'DBLP',
+  PubMed: 'PubMed',
+  unpaywall: 'Unpaywall',
+  Unpaywall: 'Unpaywall',
 };
 
-const quickSearches = [
+const quickSearches: Array<{ domain: string; label: string; query: string; presetLang?: DiscoveryLang }> = [
   {
-    domain: 'RAG · 知识增强',
-    label: '检索增强生成架构与评估综述',
+    domain: 'RAG · 英文综述',
+    label: '检索增强生成架构与评估前沿综述',
     query: 'retrieval augmented generation survey',
+    presetLang: 'en',
   },
   {
-    domain: 'Reasoning · 推理扩展',
-    label: '大模型测试时计算扩展与慢思考推理',
-    query: 'large language model test-time scaling reasoning',
+    domain: '中文文献 · 医学 AI',
+    label: '深度学习在医学影像辅助诊断中的研究',
+    query: '深度学习 医学影像 诊断',
+    presetLang: 'zh',
+  },
+  {
+    domain: '中英双语 · 大模型推理',
+    label: '大语言模型强化学习对齐与慢思考推理',
+    query: '大语言模型 强化学习 推理',
+    presetLang: 'all',
   },
   {
     domain: 'Agent · 自主科研',
     label: '面向科学发现的多智能体协作系统',
     query: 'autonomous LLM agents scientific discovery',
+    presetLang: 'en',
   },
   {
-    domain: 'GraphRAG · 结构化检索',
-    label: '知识图谱与向量混合检索增强',
-    query: 'knowledge graph retrieval augmented generation',
+    domain: '中文文献 · 知识图谱',
+    label: '基于大模型的知识图谱构建与问答方法',
+    query: '大模型 知识图谱 问答',
+    presetLang: 'zh',
   },
   {
     domain: 'Embodied AI · 具身智能',
     label: '视觉-语言-动作模型与机器人控制',
     query: 'vision language action embodied intelligence',
-  },
-  {
-    domain: 'Alignment · 后训练',
-    label: '强化学习后训练对齐与奖励建模',
-    query: 'reinforcement learning post-training alignment LLM',
+    presetLang: 'en',
   },
 ];
+
+const CJK_REGEX = /[\u4e00-\u9fff]/;
+
+function isChinesePaper(paper: DiscoveryResult): boolean {
+  if (CJK_REGEX.test(paper.title || '') || CJK_REGEX.test(paper.venue || '')) {
+    return true;
+  }
+  if (paper.source === 'PubMed' && (paper.title || '').trim().startsWith('[')) {
+    return true;
+  }
+  return false;
+}
 
 function formatAuthors(authors: string[]): string {
   if (!authors || authors.length === 0) return '作者未记录';
@@ -73,33 +108,56 @@ function formatAuthors(authors: string[]): string {
   return `${authors.slice(0, 2).join(', ')} et al.`;
 }
 
+function formatCitations(count?: number | null): string | null {
+  if (count == null || count < 0) return null;
+  if (count >= 10_000) return `${(count / 1000).toFixed(1)}k`;
+  return count.toLocaleString('en-US');
+}
+
 export function DiscoveryPage() {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<DiscoverySource>('all');
+  const [lang, setLang] = useState<DiscoveryLang>('all');
   const [limit, setLimit] = useState<number>(20);
   const [sortMode, setSortMode] = useState<SortMode>('relevance');
   const [onlyWithPdf, setOnlyWithPdf] = useState(false);
   const [results, setResults] = useState<DiscoveryResult[]>([]);
+  const [translatedQuery, setTranslatedQuery] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [importingIds, setImportingIds] = useState<Record<string, 'loading' | 'done' | 'error'>>({});
+  const [importErrors, setImportErrors] = useState<Record<string, string>>({});
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const search = async (searchQuery?: string, overrideSource?: DiscoverySource, overrideLimit?: number) => {
+  const search = async (
+    searchQuery?: string,
+    overrideSource?: DiscoverySource,
+    overrideLimit?: number,
+    overrideLang?: DiscoveryLang
+  ) => {
     const trimmed = (searchQuery ?? query).trim();
     const targetSource = overrideSource ?? source;
     const targetLimit = overrideLimit ?? limit;
+    const targetLang = overrideLang ?? lang;
     if (!trimmed || isLoading) return;
 
     if (searchQuery !== undefined) setQuery(searchQuery);
     if (overrideSource !== undefined) setSource(overrideSource);
+    if (overrideLang !== undefined) setLang(overrideLang);
     setIsLoading(true);
     setError(null);
     setHasSearched(true);
     try {
-      setResults(await discoverPapers({ query: trimmed, source: targetSource, limit: targetLimit }));
+      const resp = await discoverPapersWithMeta({
+        query: trimmed,
+        source: targetSource,
+        limit: targetLimit,
+        lang: targetLang,
+      });
+      setResults(resp.results);
+      setTranslatedQuery(resp.translatedQuery);
     } catch (err) {
       setError(err instanceof Error ? err.message : '检索失败，请检查网络连接或后端状态');
     } finally {
@@ -110,13 +168,28 @@ export function DiscoveryPage() {
   const handleSourceSwitch = (nextSource: DiscoverySource) => {
     setSource(nextSource);
     if (query.trim() && hasSearched) {
-      void search(query, nextSource);
+      void search(query, nextSource, limit, lang);
+    }
+  };
+
+  const handleLangSwitch = (nextLang: DiscoveryLang) => {
+    setLang(nextLang);
+    if (query.trim() && hasSearched) {
+      void search(query, source, limit, nextLang);
+    }
+  };
+
+  const handleLimitSwitch = (nextLimit: number) => {
+    setLimit(nextLimit);
+    if (query.trim() && hasSearched) {
+      void search(query, source, nextLimit, lang);
     }
   };
 
   const handleResetLanding = () => {
     setHasSearched(false);
     setResults([]);
+    setTranslatedQuery(null);
     setError(null);
   };
 
@@ -126,16 +199,36 @@ export function DiscoveryPage() {
     if (!target || importingIds[key] === 'loading' || importingIds[key] === 'done') return;
 
     setImportingIds((prev) => ({ ...prev, [key]: 'loading' }));
+    setImportErrors((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
     try {
-      await importPaper(target);
+      await importPaper({
+        urlOrDoi: target,
+        pdfUrl: paper.pdfUrl,
+        title: paper.title,
+        authors: paper.authors,
+        year: paper.year,
+        doi: paper.doi,
+        landingUrl: paper.landingUrl,
+        abstractText: paper.abstractText,
+      });
       setImportingIds((prev) => ({ ...prev, [key]: 'done' }));
-    } catch {
+    } catch (err) {
       setImportingIds((prev) => ({ ...prev, [key]: 'error' }));
+      setImportErrors((prev) => ({
+        ...prev,
+        [key]: err instanceof Error ? err.message : '未能获取直链 PDF，请打开原文主页下载后上传',
+      }));
     }
   };
 
   const handleCopyCitation = async (paper: DiscoveryResult, key: string) => {
-    const cite = `${paper.title}${paper.authors?.length ? ` - ${paper.authors.join(', ')}` : ''}${paper.year ? ` (${paper.year})` : ''}${paper.doi ? ` DOI: ${paper.doi}` : ''}`;
+    const venueSegment = paper.venue ? `. ${paper.venue}` : '';
+    const cite = `${paper.title}${paper.authors?.length ? ` - ${paper.authors.join(', ')}` : ''}${venueSegment}${paper.year ? ` (${paper.year})` : ''}${paper.doi ? ` DOI: ${paper.doi}` : ''}`;
     try {
       await navigator.clipboard.writeText(cite);
       setCopiedId(key);
@@ -145,12 +238,16 @@ export function DiscoveryPage() {
     }
   };
 
+  const oaPdfCount = useMemo(() => results.filter((p) => Boolean(p.pdfUrl)).length, [results]);
+
   const displayedResults = useMemo(() => {
     let list = [...results];
     if (onlyWithPdf) {
       list = list.filter((p) => Boolean(p.pdfUrl));
     }
-    if (sortMode === 'newest') {
+    if (sortMode === 'citations') {
+      list.sort((a, b) => (b.citationCount ?? -1) - (a.citationCount ?? -1));
+    } else if (sortMode === 'newest') {
       list.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
     }
     return list;
@@ -160,21 +257,21 @@ export function DiscoveryPage() {
   if (!hasSearched && !isLoading) {
     return (
       <div className="page-shell">
-        <div className="mx-auto flex min-h-full max-w-[1040px] flex-col items-center justify-center py-8">
+        <div className="mx-auto flex min-h-full max-w-[1060px] flex-col items-center justify-center py-8">
           <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--color-bg-mute)] px-3.5 py-1 text-xs font-semibold text-[var(--color-ink-soft)]">
-            <Search size={13} />
-            <span>多源实时学术检索引擎</span>
+            <Layers size={13} />
+            <span>OpenAlex · Semantic Scholar · arXiv · PubMed · Unpaywall 五源中英聚合</span>
           </div>
 
           <h1 className="text-center text-[32px] sm:text-[38px] font-extrabold tracking-tight text-[var(--color-ink)]">
-            AI 学术文献搜索
+            全学科学术文献搜索
           </h1>
-          <p className="mt-2.5 mb-8 max-w-[600px] text-center text-[14.5px] leading-relaxed text-[var(--color-ink-mute)]">
-            跨 arXiv、Semantic Scholar、PubMed 与 DBLP 聚合检索真实学术论文，支持摘要速览与一键入库精读
+          <p className="mt-2.5 mb-8 max-w-[700px] text-center text-[14.5px] leading-relaxed text-[var(--color-ink-mute)]">
+            自由切换「中英双语 / 仅中文文献 / 仅英文文献」，并行检索 2.6 亿+ 全球文献并联动 Unpaywall 解锁 OA 全文 PDF
           </p>
 
           {/* Large elevated search card */}
-          <div className="w-full max-w-[860px] rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-[0_12px_38px_rgba(0,0,0,0.055)] transition focus-within:border-[var(--fg)]">
+          <div className="w-full max-w-[920px] rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-[0_12px_38px_rgba(0,0,0,0.055)] transition focus-within:border-[var(--fg)]">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div className="relative flex flex-1 items-center">
                 <Search size={19} className="pointer-events-none absolute left-3.5 text-[var(--color-ink-mute)]" />
@@ -184,8 +281,12 @@ export function DiscoveryPage() {
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') void search();
                   }}
-                  placeholder="输入研究方向、论文标题或英文学术关键词（例如：retrieval augmented generation）…"
-                  className="h-[52px] w-full rounded-[13px] border border-[var(--border)] bg-[var(--color-bg-mute)]/55 pl-11 pr-10 text-[15.5px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-mute)] focus:border-[var(--fg)] focus:bg-[var(--surface)] focus:outline-none"
+                  placeholder={
+                    lang === 'zh'
+                      ? '输入中文科研方向、论文标题或关键词（例如：深度学习 医学影像 诊断）…'
+                      : '输入中文或英文科研课题、论文标题、arXiv 编号或 DOI（如：具身智能机器人 / 10.1038/...）…'
+                  }
+                  className="h-[52px] w-full rounded-[13px] border border-[var(--border)] bg-[var(--color-bg-mute)]/55 pl-11 pr-10 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-mute)] focus:border-[var(--fg)] focus:bg-[var(--surface)] focus:outline-none"
                 />
                 {query && (
                   <button
@@ -210,10 +311,10 @@ export function DiscoveryPage() {
               </button>
             </div>
 
-            {/* Source pills + recall limit */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-soft)] pt-3.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-[var(--color-ink-mute)]">数据源：</span>
+            {/* Source pills + Language Switcher + Recall limit */}
+            <div className="mt-4 space-y-3 border-t border-[var(--border-soft)] pt-3.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-0.5 text-xs font-semibold text-[var(--color-ink-mute)]">检索引擎：</span>
                 {sources.map((item) => {
                   const active = source === item.key;
                   return (
@@ -221,6 +322,7 @@ export function DiscoveryPage() {
                       key={item.key}
                       type="button"
                       onClick={() => setSource(item.key)}
+                      title={item.desc}
                       className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                         active
                           ? 'bg-[var(--fg)] text-[var(--accent-on)] shadow-xs'
@@ -233,31 +335,60 @@ export function DiscoveryPage() {
                 })}
               </div>
 
-              <div className="flex items-center gap-2 text-xs text-[var(--color-ink-mute)]">
-                <span>单次召回：</span>
-                {[10, 20, 30].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setLimit(n)}
-                    className={`rounded-md px-2 py-1 font-semibold transition ${
-                      limit === n
-                        ? 'bg-[var(--color-bg-mute)] text-[var(--color-ink)] ring-1 ring-[var(--border)]'
-                        : 'hover:text-[var(--color-ink)]'
-                    }`}
-                  >
-                    {n} 篇
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ink-mute)]">
+                    <Languages size={13} />
+                    <span>文献语言：</span>
+                  </span>
+                  <div className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--color-bg-mute)] p-0.5">
+                    {langOptions.map((opt) => {
+                      const active = lang === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setLang(opt.key)}
+                          title={opt.tip}
+                          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                            active
+                              ? 'bg-[var(--fg)] text-[var(--accent-on)] shadow-2xs'
+                              : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-mute)]">
+                  <span>召回上限：</span>
+                  {[15, 25, 40].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setLimit(n)}
+                      className={`rounded-md px-2 py-1 font-semibold transition ${
+                        limit === n
+                          ? 'bg-[var(--color-bg-mute)] text-[var(--color-ink)] ring-1 ring-[var(--border)]'
+                          : 'hover:text-[var(--color-ink)]'
+                      }`}
+                    >
+                      {n} 篇
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
           {/* Curated exploration topics grid */}
-          <div className="mt-11 w-full max-w-[1000px]">
+          <div className="mt-10 w-full max-w-[1000px]">
             <div className="mb-3.5 flex items-center justify-between px-1">
-              <span className="text-[14px] font-bold text-[var(--color-ink)]">热门前沿检索方向</span>
-              <span className="text-xs text-[var(--color-ink-mute)]">点击任意主题立即检索多源论文</span>
+              <span className="text-[14px] font-bold text-[var(--color-ink)]">中英跨学科热门检索方向</span>
+              <span className="text-xs text-[var(--color-ink-mute)]">点击任意卡片按对应语言模式立即发起检索</span>
             </div>
 
             <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -265,7 +396,7 @@ export function DiscoveryPage() {
                 <button
                   key={item.label}
                   type="button"
-                  onClick={() => void search(item.query)}
+                  onClick={() => void search(item.query, source, limit, item.presetLang ?? lang)}
                   className="group flex flex-col justify-between rounded-[15px] border border-[var(--border)] bg-[var(--surface)] p-4.5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[var(--color-border-strong)] hover:shadow-[var(--shadow-sm)]"
                 >
                   <div>
@@ -309,7 +440,7 @@ export function DiscoveryPage() {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') void search();
                 }}
-                placeholder="输入关键词重新检索论文…"
+                placeholder="输入中文或英文关键词、论文标题或 DOI 号重新检索…"
                 className="h-[46px] w-full rounded-[12px] border border-[var(--border)] bg-[var(--color-bg-mute)]/50 pl-10 pr-9 text-[14.5px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-mute)] focus:border-[var(--fg)] focus:bg-[var(--surface)] focus:outline-none"
               />
               {query && (
@@ -346,39 +477,90 @@ export function DiscoveryPage() {
             </div>
           </div>
 
-          {/* Filter & sort bar */}
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-soft)] pt-3">
+          {translatedQuery && lang !== 'zh' && !isLoading && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-[var(--border)] bg-[var(--color-bg-mute)]/70 px-3 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2 text-[var(--color-ink-soft)]">
+                <Languages size={13.5} className="shrink-0 text-[var(--color-ink)]" />
+                <span className="shrink-0">
+                  {lang === 'all' ? '双语检索已生效（中文原词 + 英文学术词）：' : '英文文献译检词：'}
+                </span>
+                <code className="truncate rounded bg-[var(--surface)] px-2 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--color-ink)] ring-1 ring-[var(--border)]">
+                  {translatedQuery}
+                </code>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuery(translatedQuery)}
+                className="shrink-0 font-semibold text-[var(--color-ink)] underline decoration-1 underline-offset-3 hover:opacity-80"
+              >
+                填入搜索框微调
+              </button>
+            </div>
+          )}
+
+          {/* Row 1: Source Pills */}
+          <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-[var(--border-soft)] pt-3">
+            {sources.map((item) => {
+              const active = source === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleSourceSwitch(item.key)}
+                  title={item.desc}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-[var(--fg)] text-[var(--accent-on)]'
+                      : 'bg-[var(--color-bg-mute)] text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Row 2: Language Selector + OA Filter + Sort Mode */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-soft)]/70 pt-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
-              {sources.map((item) => {
-                const active = source === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => handleSourceSwitch(item.key)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-[var(--fg)] text-[var(--accent-on)]'
-                        : 'bg-[var(--color-bg-mute)] text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
+              <span className="inline-flex items-center gap-1 font-semibold text-[var(--color-ink-mute)]">
+                <Languages size={13} />
+                <span>语言：</span>
+              </span>
+              <div className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--color-bg-mute)] p-0.5">
+                {langOptions.map((opt) => {
+                  const active = lang === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => handleLangSwitch(opt.key)}
+                      title={opt.tip}
+                      className={`rounded-full px-2.5 py-1 font-semibold transition ${
+                        active
+                          ? 'bg-[var(--fg)] text-[var(--accent-on)] shadow-2xs'
+                          : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setOnlyWithPdf((prev) => !prev)}
-                className={`rounded-full border px-3 py-1.5 font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 font-semibold transition ${
                   onlyWithPdf
                     ? 'border-[var(--fg)] bg-[var(--fg)] text-[var(--accent-on)]'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
                 }`}
               >
-                仅看含 PDF
+                <Unlock size={11.5} />
+                <span>开放 PDF ({oaPdfCount})</span>
               </button>
 
               <div className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--color-bg-mute)] p-0.5">
@@ -391,7 +573,18 @@ export function DiscoveryPage() {
                       : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
                   }`}
                 >
-                  相关度
+                  综合相关
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSortMode('citations')}
+                  className={`rounded-full px-2.5 py-1 font-semibold transition ${
+                    sortMode === 'citations'
+                      ? 'bg-[var(--surface)] text-[var(--color-ink)] shadow-2xs'
+                      : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
+                  }`}
+                >
+                  高被引
                 </button>
                 <button
                   type="button"
@@ -402,12 +595,29 @@ export function DiscoveryPage() {
                       : 'text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]'
                   }`}
                 >
-                  最新年份
+                  最新发表
                 </button>
               </div>
 
+              <div className="hidden md:inline-flex items-center gap-1 text-[11.5px] text-[var(--color-ink-mute)]">
+                {[15, 25, 40].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => handleLimitSwitch(n)}
+                    className={`rounded px-1.5 py-0.5 font-semibold transition ${
+                      limit === n
+                        ? 'bg-[var(--color-bg-mute)] text-[var(--color-ink)] ring-1 ring-[var(--border)]'
+                        : 'hover:text-[var(--color-ink)]'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+
               {!isLoading && (
-                <span className="ml-1 font-medium text-[var(--color-ink-mute)]">
+                <span className="ml-0.5 font-medium text-[var(--color-ink-mute)]">
                   共 <strong className="text-[var(--color-ink)]">{displayedResults.length}</strong> 篇
                 </span>
               )}
@@ -446,13 +656,28 @@ export function DiscoveryPage() {
           <div className="surface flex flex-col items-center gap-3 py-20 text-[var(--color-ink-mute)]">
             <FileText size={44} strokeWidth={1.2} />
             <p className="text-base font-bold text-[var(--color-ink)]">
-              {onlyWithPdf && results.length > 0 ? '当前结果中没有直接提供开放 PDF 的条目' : '没有检索到相关论文'}
+              {lang === 'zh' && source === 'arxiv'
+                ? 'arXiv 预印本库仅收录英文稿件，不包含中文论文'
+                : onlyWithPdf && results.length > 0
+                  ? '当前结果中没有开放获取（Open Access）直链 PDF'
+                  : '没有检索到符合当前筛选条件的学术文献'}
             </p>
             <p className="text-sm">
-              {onlyWithPdf && results.length > 0
-                ? '可关闭「仅看含 PDF」查看全部学术元数据记录。'
-                : '建议尝试英文学术关键词或切换其他数据源再试。'}
+              {lang === 'zh' && source === 'arxiv'
+                ? '检索中文文献请切换至「五源聚合」或「OpenAlex」，或将语言切换为「中英双语 / 仅英文文献」。'
+                : onlyWithPdf && results.length > 0
+                  ? '可关闭「开放 PDF」查看全部学术元数据与原文主页链接。'
+                  : '建议尝试调整关键词、切换文献语言筛选或选择「五源聚合」。'}
             </p>
+            {lang === 'zh' && source === 'arxiv' && (
+              <button
+                type="button"
+                onClick={() => handleSourceSwitch('all')}
+                className="primary-button mt-2 px-5 py-2 text-xs"
+              >
+                <span className="button-label">切换至「五源聚合」检索中文文献</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -462,10 +687,18 @@ export function DiscoveryPage() {
             {displayedResults.map((paper) => {
               const key = `${paper.source}-${paper.externalId}`;
               const importState = importingIds[key];
-              const canImport = Boolean(paper.pdfUrl || paper.doi || paper.landingUrl);
-              const badge = sourceLabel[paper.source] ?? paper.source;
+              const importErr = importErrors[key];
+              const canImport = Boolean(paper.pdfUrl || paper.doi);
+              const matched =
+                paper.matchedSources && paper.matchedSources.length > 0
+                  ? paper.matchedSources
+                  : [sourceLabel[paper.source] ?? paper.source];
+              const primaryBadge = sourceLabel[matched[0]] ?? matched[0];
+              const formattedCites = formatCitations(paper.citationCount);
+              const zhPaper = isChinesePaper(paper);
               const isExpanded = Boolean(expandedIds[key]);
-              const abstractText = paper.abstractText || '该条目暂未提供公开摘要，可点击下方链接查看原文详情。';
+              const abstractText =
+                paper.abstractText || '该文献暂未公开完整文本摘要，可点击下方「原文主页」或「PDF 全文」查看详情。';
               const hasLongAbstract = abstractText.length > 240;
 
               return (
@@ -487,18 +720,50 @@ export function DiscoveryPage() {
                     </h2>
 
                     <div className="qiewen-paper-meta">
-                      {paper.year && <span className="font-semibold tabular-nums">{paper.year}</span>}
+                      <span className="rounded border border-[var(--border)] bg-[var(--color-bg-mute)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--color-ink)]">
+                        {zhPaper ? '中文' : 'EN'}
+                      </span>
+                      {paper.year && (
+                        <span className="font-semibold tabular-nums text-[var(--color-ink)]">{paper.year}</span>
+                      )}
                       <span>{formatAuthors(paper.authors)}</span>
-                      <span className="qiewen-source-badge">{badge}</span>
-                      {paper.pdfUrl && (
-                        <span className="rounded-md border border-[var(--border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink-soft)]">
-                          PDF 可直读
+
+                      {paper.venue && (
+                        <span className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
+                          <BookOpen size={10.5} className="shrink-0 opacity-70" />
+                          <span className="truncate">{paper.venue}</span>
                         </span>
                       )}
-                      {paper.doi && (
-                        <span className="truncate max-w-[260px] font-mono text-[11.5px]">
-                          DOI: {paper.doi}
+
+                      {formattedCites && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-bg-mute)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--color-ink-soft)]">
+                          <Quote size={10} className="shrink-0 opacity-70" />
+                          <span>被引 {formattedCites}</span>
                         </span>
+                      )}
+
+                      {matched.map((src) => (
+                        <span key={src} className="qiewen-source-badge">
+                          {sourceLabel[src] ?? src}
+                        </span>
+                      ))}
+
+                      {paper.pdfUrl && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--fg)]/25 bg-[var(--color-bg-mute)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
+                          <Unlock size={10} className="shrink-0" />
+                          <span>{paper.oaSource === 'Unpaywall' ? 'OA PDF · Unpaywall' : 'OA PDF 直读'}</span>
+                        </span>
+                      )}
+
+                      {paper.doi && (
+                        <a
+                          href={`https://doi.org/${paper.doi}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="truncate max-w-[240px] font-mono text-[11.5px] text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] hover:underline"
+                        >
+                          DOI: {paper.doi}
+                        </a>
                       )}
                     </div>
 
@@ -530,16 +795,23 @@ export function DiscoveryPage() {
                           type="button"
                           onClick={() => void handleImportToLibrary(paper)}
                           disabled={importState === 'loading' || importState === 'done'}
+                          title={
+                            paper.pdfUrl
+                              ? '自动下载开放获取 PDF 全文并解析入库'
+                              : '通过 DOI 自动尝试 Unpaywall / OpenAlex 全文解锁入库'
+                          }
                           className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition ${
                             importState === 'done'
                               ? 'border-[var(--border)] bg-[var(--color-bg-mute)] text-[var(--color-ink)]'
-                              : 'border-[var(--fg)] bg-[var(--fg)] text-[var(--accent-on)] hover:opacity-90'
+                              : paper.pdfUrl
+                                ? 'border-[var(--fg)] bg-[var(--fg)] text-[var(--accent-on)] hover:opacity-90'
+                                : 'border-[var(--color-border-strong)] bg-[var(--surface)] text-[var(--color-ink)] hover:border-[var(--fg)] hover:bg-[var(--color-bg-mute)]'
                           }`}
                         >
                           {importState === 'loading' ? (
                             <>
                               <Loader2 size={12.5} className="animate-spin" />
-                              导入中…
+                              解析入库中…
                             </>
                           ) : importState === 'done' ? (
                             <>
@@ -549,7 +821,11 @@ export function DiscoveryPage() {
                           ) : (
                             <>
                               <Download size={12.5} />
-                              {importState === 'error' ? '重试入库' : '导入文献库'}
+                              {importState === 'error'
+                                ? '重试入库'
+                                : paper.pdfUrl
+                                  ? '一键导入文献库'
+                                  : '尝试 OA 解锁入库'}
                             </>
                           )}
                         </button>
@@ -589,6 +865,12 @@ export function DiscoveryPage() {
                         {copiedId === key ? '已复制' : '引用'}
                       </button>
                     </div>
+
+                    {importErr && (
+                      <p className="mt-2 text-xs font-medium text-red-600">
+                        {importErr}
+                      </p>
+                    )}
                   </div>
 
                   {/* Right-side Qiewen monochrome paper sheet preview */}
@@ -596,7 +878,7 @@ export function DiscoveryPage() {
                     <div>
                       <div className="qiewen-thumb-header">
                         <div className="flex items-center justify-between text-[6.5px] font-mono uppercase tracking-wider text-[var(--color-ink-mute)]">
-                          <span className="truncate">{badge}</span>
+                          <span className="truncate">{primaryBadge}</span>
                           {paper.year && <span>{paper.year}</span>}
                         </div>
                         <div className="qiewen-thumb-title mt-1.5">{paper.title}</div>
@@ -624,8 +906,8 @@ export function DiscoveryPage() {
                       </div>
                     </div>
                     <div className="mt-2 flex items-center justify-between border-t border-[var(--border-soft)] pt-1 text-[6.5px] font-mono text-[var(--color-ink-mute)]">
-                      <span>SCHOLAR</span>
-                      <span>{paper.pdfUrl ? 'PDF' : 'META'}</span>
+                      <span>{zhPaper ? 'ZH · 中文' : matched.length > 1 ? `${matched.length} SRC` : 'EN · SCI'}</span>
+                      <span>{paper.pdfUrl ? 'OA PDF' : 'META'}</span>
                     </div>
                   </div>
                 </article>

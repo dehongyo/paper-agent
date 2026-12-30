@@ -1,23 +1,34 @@
 package com.paperagent.service;
 
+import com.paperagent.dto.DiscoveryResult;
+import com.paperagent.dto.PaperImportRequest;
 import com.paperagent.dto.PaperUpdateRequest;
 import com.paperagent.entity.Paper;
 import com.paperagent.entity.Paper.PaperStatus;
 import com.paperagent.repository.PaperRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.List;
 import java.util.Map;
@@ -33,8 +44,14 @@ public class PaperService {
     private final PdfParserService pdfParserService;
     private final EmbeddingService embeddingService;
     private final ChatService chatService;
+    private final UnpaywallClient unpaywallClient;
+    private final OpenAlexClient openAlexClient;
 
     private final Path uploadBasePath;
+    private final HttpClient downloadHttpClient = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .connectTimeout(Duration.ofSeconds(12))
+            .build();
 
     private static final int MIN_AUTO_TAGS = 3;
     private static final int MAX_AUTO_TAGS = 4;
@@ -69,10 +86,24 @@ public class PaperService {
             EmbeddingService embeddingService,
             ChatService chatService
     ) {
+        this(paperRepository, pdfParserService, embeddingService, chatService, null, null);
+    }
+
+    @Autowired
+    public PaperService(
+            PaperRepository paperRepository,
+            PdfParserService pdfParserService,
+            EmbeddingService embeddingService,
+            ChatService chatService,
+            UnpaywallClient unpaywallClient,
+            OpenAlexClient openAlexClient
+    ) {
         this.paperRepository = paperRepository;
         this.pdfParserService = pdfParserService;
         this.embeddingService = embeddingService;
         this.chatService = chatService;
+        this.unpaywallClient = unpaywallClient;
+        this.openAlexClient = openAlexClient;
 
         // Resolve upload directory to absolute path based on user.dir
         String userDir = System.getProperty("user.dir");
@@ -321,74 +352,184 @@ public class PaperService {
     }
 
     /**
-     * Resolve a URL or DOI to a direct PDF download URL
+     * Normalize direct academic URLs (arXiv abs -> HTTPS pdf, HTTP arXiv -> HTTPS).
      */
-    private String resolvePdfUrl(String urlOrDoi) {
+    private String normalizeDirectPdfCandidate(String urlOrDoi) {
+        if (urlOrDoi == null || urlOrDoi.isBlank()) {
+            return null;
+        }
         String trimmed = urlOrDoi.trim();
-
-        // arXiv abstract URL → PDF URL
+        if (trimmed.startsWith("http://arxiv.org/")) {
+            trimmed = "https://" + trimmed.substring("http://".length());
+        }
         if (trimmed.contains("arxiv.org/abs/")) {
-            return trimmed.replace("arxiv.org/abs/", "arxiv.org/pdf/") + ".pdf";
+            String pdf = trimmed.replace("arxiv.org/abs/", "arxiv.org/pdf/");
+            return pdf.endsWith(".pdf") ? pdf : pdf + ".pdf";
         }
-
-        // arXiv PDF URL — use as-is
         if (trimmed.contains("arxiv.org/pdf/")) {
-            return trimmed;
+            return trimmed.endsWith(".pdf") ? trimmed : trimmed + ".pdf";
         }
-
-        // DOI → resolve via doi.org
-        if (trimmed.startsWith("10.") || trimmed.startsWith("https://doi.org/")) {
-            String doi = trimmed.startsWith("https://doi.org/")
-                    ? trimmed.substring("https://doi.org/".length())
-                    : trimmed;
-            return "https://doi.org/" + doi;
+        String bareArxiv = AcademicIdentifierUtils.extractArxivId(trimmed);
+        if (bareArxiv != null && !trimmed.startsWith("http")) {
+            return "https://arxiv.org/pdf/" + bareArxiv + ".pdf";
         }
-
-        // Assume it's a direct PDF URL
-        return trimmed;
+        return trimmed.startsWith("http://") || trimmed.startsWith("https://") ? trimmed : null;
     }
 
     private String extractFilenameFromUrl(String url) {
         String name = url.substring(url.lastIndexOf('/') + 1);
-        // Strip query params
         int queryIdx = name.indexOf('?');
         if (queryIdx >= 0) name = name.substring(0, queryIdx);
-        // Ensure .pdf extension
-        if (!name.toLowerCase().endsWith(".pdf")) {
+        name = name.replaceAll("[^A-Za-z0-9._\\-]", "_");
+        if (name.isBlank() || "_".equals(name)) {
+            name = "paper";
+        }
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
             name = name + ".pdf";
         }
         return name;
     }
 
     /**
-     * 从 URL 或 DOI 导入论文
+     * 从 URL 或 DOI 导入论文（向后兼容入口）
      */
     @Transactional
     public Paper importFromUrl(String urlOrDoi) throws IOException {
-        String resolvedUrl = resolvePdfUrl(urlOrDoi.trim());
-        String filename = extractFilenameFromUrl(resolvedUrl);
+        return importFromRequest(new PaperImportRequest(urlOrDoi));
+    }
 
-        // Download PDF
-        Path uploadPath = uploadBasePath;
-        Files.createDirectories(uploadPath);
-        String storedFilename = UUID.randomUUID() + "_" + filename;
-        Path filePath = uploadPath.resolve(storedFilename);
-
-        try (InputStream in = new URL(resolvedUrl).openStream()) {
-            Files.copy(in, filePath);
+    /**
+     * 从检索结果或 URL / DOI 导入论文，自动级联 Unpaywall + OpenAlex 解锁开放获取 PDF 并写入学术元数据
+     */
+    @Transactional
+    public Paper importFromRequest(PaperImportRequest request) throws IOException {
+        String rawTarget = request.safeUrlOrDoi();
+        if (rawTarget.isEmpty() && (request.pdfUrl() == null || request.pdfUrl().isBlank())) {
+            throw new IllegalArgumentException("URL 或 DOI 不能为空");
         }
 
-        // Create Paper record
+        String resolvedDoi = AcademicIdentifierUtils.normalizeDoi(
+                request.doi() != null && !request.doi().isBlank() ? request.doi() : rawTarget
+        );
+
+        Set<String> candidateUrls = new LinkedHashSet<>();
+        String directPdf = normalizeDirectPdfCandidate(request.pdfUrl());
+        if (directPdf != null) {
+            candidateUrls.add(directPdf);
+        }
+
+        String targetAsPdf = normalizeDirectPdfCandidate(rawTarget);
+        if (targetAsPdf != null && (targetAsPdf.contains(".pdf") || targetAsPdf.contains("/pdf/"))) {
+            candidateUrls.add(targetAsPdf);
+        }
+
+        DiscoveryResult openAlexMeta = null;
+        if (resolvedDoi != null) {
+            String arxivFromDoi = AcademicIdentifierUtils.arxivPdfFromDoi(resolvedDoi);
+            if (arxivFromDoi != null) {
+                candidateUrls.add(arxivFromDoi);
+            }
+            if (unpaywallClient != null) {
+                String uwPdf = unpaywallClient.findPdfUrl(resolvedDoi);
+                if (uwPdf != null && !uwPdf.isBlank()) {
+                    candidateUrls.add(uwPdf.trim());
+                }
+            }
+            if (openAlexClient != null) {
+                openAlexMeta = openAlexClient.findByDoi(resolvedDoi);
+                if (openAlexMeta != null && openAlexMeta.pdfUrl() != null && !openAlexMeta.pdfUrl().isBlank()) {
+                    candidateUrls.add(openAlexMeta.pdfUrl().trim());
+                }
+            }
+        }
+
+        if (targetAsPdf != null) {
+            candidateUrls.add(targetAsPdf);
+        }
+        if (resolvedDoi != null) {
+            candidateUrls.add("https://doi.org/" + resolvedDoi);
+        }
+
+        if (candidateUrls.isEmpty()) {
+            throw new IllegalArgumentException("无法识别有效的 PDF 链接或 DOI: " + rawTarget);
+        }
+
+        Path uploadPath = uploadBasePath;
+        Files.createDirectories(uploadPath);
+
+        Path downloadedFile = null;
+        String chosenFilename = "imported.pdf";
+        String succeededUrl = null;
+
+        for (String candidateUrl : candidateUrls) {
+            String filename = extractFilenameFromUrl(candidateUrl);
+            Path tempPath = uploadPath.resolve(UUID.randomUUID() + "_" + filename);
+            if (tryDownloadValidPdf(candidateUrl, tempPath)) {
+                downloadedFile = tempPath;
+                chosenFilename = filename;
+                succeededUrl = candidateUrl;
+                break;
+            } else {
+                Files.deleteIfExists(tempPath);
+            }
+        }
+
+        if (downloadedFile == null) {
+            throw new IllegalArgumentException(
+                    "未能获取该文献的开放获取（Open Access）直链 PDF（可能受出版商付费墙限制），请点击「原文主页」下载 PDF 后手动上传。"
+            );
+        }
+
+        // Assemble richest available metadata
+        String finalTitle = blankToNull(request.title());
+        if (finalTitle == null && openAlexMeta != null) {
+            finalTitle = blankToNull(openAlexMeta.title());
+        }
+        if (finalTitle == null) {
+            finalTitle = pdfParserService.extractTitle(downloadedFile.toString());
+        }
+        if (finalTitle != null && finalTitle.length() > 490) {
+            finalTitle = finalTitle.substring(0, 490);
+        }
+
+        String finalAuthors = null;
+        if (request.authors() != null && !request.authors().isEmpty()) {
+            finalAuthors = String.join(", ", request.authors());
+        } else if (openAlexMeta != null && openAlexMeta.authors() != null && !openAlexMeta.authors().isEmpty()) {
+            finalAuthors = String.join(", ", openAlexMeta.authors());
+        }
+        if (finalAuthors != null && finalAuthors.length() > 990) {
+            finalAuthors = finalAuthors.substring(0, 990);
+        }
+
+        LocalDate publishedAt = parseYearToLocalDate(
+                request.year() != null ? request.year() : (openAlexMeta != null ? openAlexMeta.year() : null)
+        );
+
+        String sourceUrl = blankToNull(request.landingUrl());
+        if (sourceUrl == null && openAlexMeta != null) {
+            sourceUrl = blankToNull(openAlexMeta.landingUrl());
+        }
+        if (sourceUrl == null) {
+            sourceUrl = succeededUrl;
+        }
+        if (sourceUrl != null && sourceUrl.length() > 990) {
+            sourceUrl = sourceUrl.substring(0, 990);
+        }
+
         Paper paper = Paper.builder()
-                .title(pdfParserService.extractTitle(filePath.toString()))
-                .filename(filename)
-                .filePath(filePath.toString())
-                .pageCount(pdfParserService.getPageCount(filePath.toString()))
+                .title(finalTitle != null ? finalTitle : chosenFilename)
+                .authors(finalAuthors)
+                .doi(resolvedDoi)
+                .sourceUrl(sourceUrl)
+                .publishedAt(publishedAt)
+                .filename(chosenFilename)
+                .filePath(downloadedFile.toString())
+                .pageCount(pdfParserService.getPageCount(downloadedFile.toString()))
                 .status(PaperStatus.UPLOADED)
                 .build();
         paper = paperRepository.save(paper);
 
-        // Process
         try {
             processPaper(paper);
         } catch (Exception e) {
@@ -398,6 +539,60 @@ public class PaperService {
         }
 
         return paper;
+    }
+
+    private boolean tryDownloadValidPdf(String url, Path targetFile) {
+        try {
+            HttpRequest httpReq = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(30))
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PaperAgent/1.0 (+https://openalex.org)")
+                    .header("Accept", "application/pdf,application/octet-stream;q=0.9,*/*;q=0.8")
+                    .GET()
+                    .build();
+
+            HttpResponse<InputStream> resp = downloadHttpClient.send(httpReq, HttpResponse.BodyHandlers.ofInputStream());
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                log.debug("PDF candidate returned HTTP {} for {}", resp.statusCode(), url);
+                return false;
+            }
+            try (InputStream in = resp.body()) {
+                Files.copy(in, targetFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return isPdfFile(targetFile);
+        } catch (Exception e) {
+            log.debug("PDF candidate download failed for {}: {}", url, e.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean isPdfFile(Path file) {
+        try {
+            if (!Files.exists(file) || Files.size(file) < 64) {
+                return false;
+            }
+            byte[] header = new byte[1024];
+            try (InputStream in = Files.newInputStream(file)) {
+                int read = in.read(header);
+                if (read < 5) return false;
+                String prefix = new String(header, 0, read, StandardCharsets.ISO_8859_1);
+                return prefix.contains("%PDF-");
+            }
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static LocalDate parseYearToLocalDate(String yearStr) {
+        if (yearStr == null || yearStr.isBlank()) return null;
+        try {
+            int y = Integer.parseInt(yearStr.trim().substring(0, Math.min(4, yearStr.trim().length())));
+            if (y >= 1800 && y <= 2100) {
+                return LocalDate.of(y, 1, 1);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     /**
